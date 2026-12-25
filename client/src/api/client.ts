@@ -355,6 +355,19 @@ export const api = {
       `/api/papers/${encodeURIComponent(paperId)}/paragraphs/${encodeURIComponent(paragraphId)}`,
       { method: 'PATCH', body: JSON.stringify(payload) }
     ),
+  mergeCrossPageParagraphs: (
+    paperId: string,
+    payload: {
+      firstParagraphId: string;
+      secondParagraphId: string;
+      providerId?: string;
+      retranslate?: boolean;
+    }
+  ) =>
+    request<{ merged: Paragraph; deletedId: string }>(
+      `/api/papers/${encodeURIComponent(paperId)}/paragraphs/merge-cross-page`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
   extractAiMetadata: (id: string, providerId?: string) =>
     request<Paper>(`/api/papers/${encodeURIComponent(id)}/ai-metadata`, {
       method: 'POST',

@@ -157,7 +157,8 @@ export const PdfSyncView: React.FC<PdfSyncViewProps> = ({
   const currentPageRef = useRef(currentPage);
   currentPageRef.current = currentPage;
   const autoFittedPaperRef = useRef<string>('');
-  const lastJumpNonceRef = useRef<number>(-1);
+  const didInitialPdfScrollRef = useRef<string>('');
+  const lastJumpNonceRef = useRef<number>(0);
 
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [defaultSize, setDefaultSize] = useState<{ width: number; height: number }>({
@@ -219,71 +220,109 @@ export const PdfSyncView: React.FC<PdfSyncViewProps> = ({
     };
   }, [paperId]);
 
-  // Continuous PDF scroll tracking via IntersectionObserver
+  // Continuous PDF scroll tracking via rAF-throttled monotonic reading anchor line
   useEffect(() => {
     const root = containerRef.current;
     if (!pdfDoc || !root) return;
 
-    const ratios = new Map<number, number>();
-    const obs = new IntersectionObserver(
-      (entries) => {
-        if (Date.now() < ignoreObserverUntilRef.current) return;
-        for (const entry of entries) {
-          const pg = Number((entry.target as HTMLElement).dataset.pdfPage);
-          if (!pg) continue;
-          if (entry.isIntersecting) ratios.set(pg, entry.intersectionRatio);
-          else ratios.delete(pg);
+    let rafId = 0;
+    const clearIgnore = () => {
+      ignoreObserverUntilRef.current = 0;
+    };
+
+    const detectPage = () => {
+      rafId = 0;
+      if (Date.now() < ignoreObserverUntilRef.current) return;
+      const rootRect = root.getBoundingClientRect();
+      const anchorY = rootRect.top + Math.min(120, rootRect.height * 0.22);
+      const nodes = root.querySelectorAll<HTMLElement>('[data-pdf-page]');
+      let bestPage = 1;
+      for (const node of nodes) {
+        const pg = Number(node.dataset.pdfPage);
+        if (!pg) continue;
+        if (node.getBoundingClientRect().top <= anchorY) {
+          bestPage = pg;
+        } else {
+          break;
         }
-        let bestPage = 0;
-        let bestRatio = -1;
-        for (const [pg, ratio] of ratios.entries()) {
-          if (ratio > bestRatio || (ratio === bestRatio && pg < bestPage)) {
-            bestRatio = ratio;
-            bestPage = pg;
-          }
-        }
-        if (bestPage > 0 && bestPage !== currentPageRef.current) {
-          onPageChangeRef.current(bestPage, true);
-        }
-      },
-      {
-        root,
-        rootMargin: '-8% 0px -55% 0px',
-        threshold: [0, 0.15, 0.35, 0.6],
       }
-    );
+      if (bestPage > 0 && bestPage !== currentPageRef.current) {
+        onPageChangeRef.current(bestPage, true);
+      }
+    };
 
-    const nodes = root.querySelectorAll<HTMLElement>('[data-pdf-page]');
-    nodes.forEach((n) => obs.observe(n));
+    const onScroll = () => {
+      if (!rafId) rafId = requestAnimationFrame(detectPage);
+    };
 
-    return () => obs.disconnect();
+    root.addEventListener('scroll', onScroll, { passive: true });
+    root.addEventListener('wheel', clearIgnore, { passive: true });
+    root.addEventListener('touchstart', clearIgnore, { passive: true });
+    root.addEventListener('pointerdown', clearIgnore, { passive: true });
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      root.removeEventListener('scroll', onScroll);
+      root.removeEventListener('wheel', clearIgnore);
+      root.removeEventListener('touchstart', clearIgnore);
+      root.removeEventListener('pointerdown', clearIgnore);
+    };
   }, [pdfDoc, scale]);
 
-  // Programmatic jump to page top (triggered on pageJumpNonce change or initial PDF load)
+  // Initial scroll once per loaded PDF document (never re-runs on scroll-driven currentPage updates)
   useEffect(() => {
     if (!pdfDoc || !containerRef.current) return;
-    if (lastJumpNonceRef.current === pageJumpNonce && pageJumpNonce > 0) return;
-    lastJumpNonceRef.current = pageJumpNonce;
+    if (didInitialPdfScrollRef.current === paperId) return;
+    didInitialPdfScrollRef.current = paperId;
 
-    ignoreObserverUntilRef.current = Date.now() + 550;
+    const targetPage = currentPageRef.current;
+    if (targetPage <= 1) return;
+
+    ignoreObserverUntilRef.current = Date.now() + 500;
     const container = containerRef.current;
     const raf = requestAnimationFrame(() => {
-      const target = container.querySelector<HTMLElement>(`#pf-pdf-page-${currentPage}`);
+      const target = container.querySelector<HTMLElement>(`#pf-pdf-page-${targetPage}`);
       if (target) {
         const delta =
           target.getBoundingClientRect().top - container.getBoundingClientRect().top;
         container.scrollTo({
           top: Math.max(0, container.scrollTop + delta - 12),
-          behavior: pageJumpNonce > 0 ? 'smooth' : 'auto',
+          behavior: 'auto',
         });
       }
     });
+    return () => cancelAnimationFrame(raf);
+  }, [pdfDoc, paperId]);
 
+  // Explicit programmatic jump ONLY when pageJumpNonce increments
+  useEffect(() => {
+    if (!pdfDoc || !containerRef.current) return;
+    if (pageJumpNonce === 0 || lastJumpNonceRef.current === pageJumpNonce) return;
+    lastJumpNonceRef.current = pageJumpNonce;
+
+    const targetPage = currentPageRef.current;
+    ignoreObserverUntilRef.current = Date.now() + 550;
+    const container = containerRef.current;
+    const raf = requestAnimationFrame(() => {
+      const target = container.querySelector<HTMLElement>(`#pf-pdf-page-${targetPage}`);
+      if (target) {
+        const delta =
+          target.getBoundingClientRect().top - container.getBoundingClientRect().top;
+        container.scrollTo({
+          top: Math.max(0, container.scrollTop + delta - 12),
+          behavior: 'smooth',
+        });
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [pdfDoc, pageJumpNonce]);
+
+  // Reset right bilingual pane scrollTop when currentPage changes (never touches PDF container)
+  useEffect(() => {
     if (rightPaneRef.current && !highlightedParaId) {
       rightPaneRef.current.scrollTop = 0;
     }
-    return () => cancelAnimationFrame(raf);
-  }, [pdfDoc, currentPage, pageJumpNonce, highlightedParaId]);
+  }, [currentPage, highlightedParaId]);
 
   // Scroll right bilingual pane to highlighted paragraph when jumping from search/outline/notes
   useEffect(() => {

@@ -12,6 +12,7 @@ import {
   FileCode2,
   FileText,
   Layers,
+  Link2,
   Loader2,
   PanelLeft,
   PlayCircle,
@@ -61,6 +62,21 @@ interface ReaderViewProps {
   onOpenSettings: (tab?: 'providers' | 'glossary' | 'server') => void;
 }
 
+function looksLikeCrossPageBreak(
+  prevPara: Paragraph | undefined,
+  nextPara: Paragraph | undefined
+): boolean {
+  if (!prevPara || !nextPara) return false;
+  if (prevPara.kind !== 'paragraph' || nextPara.kind !== 'paragraph') return false;
+  const a = (prevPara.source_text || '').trim();
+  const b = (nextPara.source_text || '').trim();
+  if (!a || !b) return false;
+  const lastChar = a[a.length - 1];
+  const lacksEndPunct = !'.!?。！？:"\'”’)]'.includes(lastChar);
+  const startsContinuation = /^[a-z,;)]/.test(b);
+  return lacksEndPunct || startsContinuation;
+}
+
 const FIELD_BADGES: Record<SearchMatch['field'], { label: string; cls: string }> = {
   source: { label: '原文', cls: 'bg-blue-100 text-blue-700' },
   translation: { label: '译文', cls: 'bg-emerald-100 text-emerald-700' },
@@ -88,6 +104,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const ignoreObserverUntilRef = useRef<number>(0);
   const saveLastPageTimerRef = useRef<number | null>(null);
   const didInitialScrollRef = useRef<boolean>(false);
+  const prevViewModeRef = useRef<ReaderPreferences['viewMode'] | null>(null);
+  const [mergingPairKey, setMergingPairKey] = useState<string | null>(null);
 
   const [prefs, setPrefs] = useState<ReaderPreferences>(loadPrefs);
   const [showStylePanel, setShowStylePanel] = useState(false);
@@ -261,47 +279,75 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
   const totalPages = Math.max(1, paper.page_count || pagesSummary.length || 1);
 
-  // Track currentPage smoothly during infinite scroll (split / flow modes)
+  // Track currentPage smoothly during infinite scroll via monotonic reading anchor line
   useEffect(() => {
     if (loadingDoc || prefs.viewMode === 'pdf_sync') return;
     const root = scrollContainerRef.current;
     if (!root) return;
 
-    const ratios = new Map<number, number>();
-    const obs = new IntersectionObserver(
-      (entries) => {
-        if (Date.now() < ignoreObserverUntilRef.current) return;
-        for (const entry of entries) {
-          const pg = Number((entry.target as HTMLElement).dataset.pageSection);
-          if (!pg) continue;
-          if (entry.isIntersecting) ratios.set(pg, entry.intersectionRatio);
-          else ratios.delete(pg);
+    let rafId = 0;
+    const clearIgnore = () => {
+      ignoreObserverUntilRef.current = 0;
+    };
+
+    const detectPage = () => {
+      rafId = 0;
+      if (Date.now() < ignoreObserverUntilRef.current) return;
+      const rootRect = root.getBoundingClientRect();
+      const anchorY = rootRect.top + Math.min(120, rootRect.height * 0.22);
+      const nodes = root.querySelectorAll<HTMLElement>('[data-page-section]');
+      let bestPage = 1;
+      for (const node of nodes) {
+        const pg = Number(node.dataset.pageSection);
+        if (!pg) continue;
+        if (node.getBoundingClientRect().top <= anchorY) {
+          bestPage = pg;
+        } else {
+          break;
         }
-        let bestPage = 0;
-        let bestRatio = -1;
-        for (const [pg, ratio] of ratios.entries()) {
-          if (ratio > bestRatio || (ratio === bestRatio && pg < bestPage)) {
-            bestRatio = ratio;
-            bestPage = pg;
-          }
-        }
-        if (bestPage > 0 && bestPage !== currentPageRef.current) {
-          setCurrentPage(bestPage);
-          scheduleSaveLastPage(bestPage);
-        }
-      },
-      {
-        root,
-        rootMargin: '-6% 0px -58% 0px',
-        threshold: [0, 0.1, 0.25, 0.5],
       }
-    );
+      if (bestPage > 0 && bestPage !== currentPageRef.current) {
+        setCurrentPage(bestPage);
+        scheduleSaveLastPage(bestPage);
+      }
+    };
 
-    const nodes = root.querySelectorAll<HTMLElement>('[data-page-section]');
-    nodes.forEach((n) => obs.observe(n));
+    const onScroll = () => {
+      if (!rafId) rafId = requestAnimationFrame(detectPage);
+    };
 
-    return () => obs.disconnect();
+    root.addEventListener('scroll', onScroll, { passive: true });
+    root.addEventListener('wheel', clearIgnore, { passive: true });
+    root.addEventListener('touchstart', clearIgnore, { passive: true });
+    root.addEventListener('pointerdown', clearIgnore, { passive: true });
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      root.removeEventListener('scroll', onScroll);
+      root.removeEventListener('wheel', clearIgnore);
+      root.removeEventListener('touchstart', clearIgnore);
+      root.removeEventListener('pointerdown', clearIgnore);
+    };
   }, [loadingDoc, prefs.viewMode, totalPages, scheduleSaveLastPage]);
+
+  // Preserve currentPage scroll position when switching back into split / flow mode
+  useEffect(() => {
+    const prevMode = prevViewModeRef.current;
+    prevViewModeRef.current = prefs.viewMode;
+    if (!prevMode || prevMode === prefs.viewMode || loadingDoc) return;
+    if (prefs.viewMode === 'pdf_sync') return;
+    const targetPage = currentPageRef.current;
+    if (targetPage <= 1) return;
+    ignoreObserverUntilRef.current = Date.now() + 500;
+    requestAnimationFrame(() => {
+      const container = scrollContainerRef.current;
+      const el = container?.querySelector<HTMLElement>(`#pf-page-${targetPage}`);
+      if (container && el) {
+        const delta = el.getBoundingClientRect().top - container.getBoundingClientRect().top;
+        container.scrollTo({ top: Math.max(0, container.scrollTop + delta - 10), behavior: 'auto' });
+      }
+    });
+  }, [prefs.viewMode, loadingDoc]);
 
   const flashHighlight = useCallback((paraId: string | null) => {
     if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
@@ -312,6 +358,45 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       }, 3600);
     }
   }, []);
+
+  const handleMergeCrossPage = useCallback(
+    async (firstPara: Paragraph, secondPara: Paragraph) => {
+      const pairKey = `${firstPara.id}:${secondPara.id}`;
+      if (mergingPairKey) return;
+      setMergingPairKey(pairKey);
+      setAiError('');
+      try {
+        const res = await api.mergeCrossPageParagraphs(paper.id, {
+          firstParagraphId: firstPara.id,
+          secondParagraphId: secondPara.id,
+          providerId: activeProviderId,
+          retranslate: providers.length > 0,
+        });
+        setAllParagraphs((prev) => {
+          const filtered = prev
+            .filter((p) => p.id !== res.deletedId)
+            .map((p) => (p.id === res.merged.id ? res.merged : p));
+          const p2 = secondPara.page;
+          let idxCounter = 0;
+          return filtered.map((p) => (p.page === p2 ? { ...p, idx: idxCounter++ } : p));
+        });
+        setPagesSummary((prev) =>
+          prev.map((s) =>
+            s.page === secondPara.page
+              ? { ...s, paragraph_count: Math.max(0, s.paragraph_count - 1) }
+              : s
+          )
+        );
+        flashHighlight(res.merged.id);
+        setAiStatusMsg(`已合并第 ${firstPara.page}-${secondPara.page} 页跨页段落并更新译文`);
+      } catch (err) {
+        setAiError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setMergingPairKey(null);
+      }
+    },
+    [paper.id, activeProviderId, providers.length, mergingPairKey, flashHighlight]
+  );
 
   const jumpToPage = useCallback(
     (pageNum: number, fromScroll = false) => {
@@ -1283,6 +1368,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   const rawOpen = Boolean(openRawPages[pg]);
                   const rawText = rawPreviews[pg];
                   const rawLoading = Boolean(loadingRawPages[pg]);
+                  const prevPageParas = pg > 1 ? paragraphsByPage.get(pg - 1) || [] : [];
+                  const prevLastPara = prevPageParas.length > 0 ? prevPageParas[prevPageParas.length - 1] : undefined;
+                  const currFirstPara = paras.length > 0 ? paras[0] : undefined;
+                  const showCrossPageMerge =
+                    prevLastPara && currFirstPara && looksLikeCrossPageBreak(prevLastPara, currFirstPara);
+                  const pairKey = showCrossPageMerge ? `${prevLastPara.id}:${currFirstPara.id}` : '';
 
                   return (
                     <section
@@ -1291,6 +1382,33 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                       data-page-section={pg}
                       className="scroll-mt-3 space-y-3"
                     >
+                      {showCrossPageMerge && prevLastPara && currFirstPara && (
+                        <div
+                          className={`mx-auto flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-amber-50/85 px-3.5 py-2 text-xs text-amber-900 ${
+                            prefs.viewMode === 'split' ? 'max-w-6xl' : 'max-w-3xl'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <Link2 className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                            检测到第 {pg - 1} 页与第 {pg} 页可能存在跨页断段，合并后可获得完整连贯译文
+                          </span>
+                          <button
+                            type="button"
+                            disabled={Boolean(mergingPairKey) || aiRunning}
+                            onClick={() => void handleMergeCrossPage(prevLastPara, currFirstPara)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+                          >
+                            {mergingPairKey === pairKey ? (
+                              <>
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                                合并重译中...
+                              </>
+                            ) : (
+                              '合并为完整段落并重译'
+                            )}
+                          </button>
+                        </div>
+                      )}
                       {/* Inline Page Divider Header */}
                       <div
                         className={`mx-auto flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--r-border)] bg-[var(--r-paper)]/90 px-3.5 py-2 text-xs shadow-2xs backdrop-blur-xs ${

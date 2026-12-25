@@ -6,7 +6,11 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ..db import db_tx, get_all_settings, get_connection
 from .ai_protocols import stream_completion
-from .ai_splitter import IncrementalJsonObjectExtractor, build_page_split_translate_prompt
+from .ai_splitter import (
+    IncrementalJsonObjectExtractor,
+    build_page_split_translate_prompt,
+    get_adjacent_page_context,
+)
 from .pdf_extractor import format_blocks_for_ai, hash_text
 
 
@@ -66,6 +70,7 @@ async def process_single_page_background(
     ]
 
     actual_mode = "split_only" if mode == "split_only" else "split_and_translate"
+    prev_context, next_context = get_adjacent_page_context(conn, paper_id, page_num)
     system_prompt, user_prompt = build_page_split_translate_prompt(
         paper_title=paper_title or "",
         page_num=page_num,
@@ -76,6 +81,8 @@ async def process_single_page_background(
         custom_prompt=settings.get("custom_prompt", ""),
         glossary_items=glossary,
         skip_references=skip_references,
+        prev_context=prev_context,
+        next_context=next_context,
     )
 
     old_rows = conn.execute(

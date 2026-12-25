@@ -9,16 +9,22 @@ from pydantic import BaseModel
 
 from ..auth import require_auth
 from ..db import db_tx, get_all_settings, get_connection
-from ..services.ai_protocols import stream_completion
+from ..services.ai_protocols import complete_once, stream_completion
 from ..services.ai_splitter import (
     PROMPT_PRESETS,
     IncrementalJsonObjectExtractor,
     build_explain_prompt,
     build_page_split_translate_prompt,
     build_single_paragraph_translate_prompt,
+    get_adjacent_page_context,
+    join_cross_page_text,
 )
 from ..services.job_manager import job_manager
-from ..services.pdf_extractor import format_blocks_for_ai, hash_text
+from ..services.pdf_extractor import (
+    extract_boundary_snippet,
+    format_blocks_for_ai,
+    hash_text,
+)
 
 router = APIRouter(prefix="/api", tags=["translate"], dependencies=[Depends(require_auth)])
 
@@ -91,6 +97,7 @@ async def ai_split_translate_page(
         raise HTTPException(status_code=400, detail="本页无可用文本（可能是纯图片或扫描页）")
 
     mode = "split_only" if body.mode == "split_only" else "split_and_translate"
+    prev_context, next_context = get_adjacent_page_context(conn, paper_id, page_num)
     system_prompt, user_prompt = build_page_split_translate_prompt(
         paper_title=paper["title"] or "",
         page_num=page_num,
@@ -101,6 +108,8 @@ async def ai_split_translate_page(
         custom_prompt=settings.get("custom_prompt", ""),
         glossary_items=glossary,
         skip_references=body.skipReferences,
+        prev_context=prev_context,
+        next_context=next_context,
     )
 
     async def event_gen():
@@ -281,10 +290,64 @@ async def translate_single_paragraph(body: SingleTranslateBody):
     if not provider:
         raise HTTPException(status_code=400, detail="请先配置 AI 模型接口")
 
-    prev_para = conn.execute(
-        "SELECT source_text FROM paragraphs WHERE paper_id = ? AND page = ? AND idx = ?",
-        (body.paperId, para["page"], para["idx"] - 1),
+    prev_text = ""
+    prev_translated = ""
+    if para["idx"] > 0:
+        prev_para = conn.execute(
+            "SELECT source_text, translated_text FROM paragraphs WHERE paper_id = ? AND page = ? AND idx = ?",
+            (body.paperId, para["page"], para["idx"] - 1),
+        ).fetchone()
+        if prev_para:
+            prev_text = prev_para["source_text"] or ""
+            prev_translated = prev_para["translated_text"] or ""
+    elif para["page"] > 1:
+        prev_para = conn.execute(
+            "SELECT source_text, translated_text FROM paragraphs WHERE paper_id = ? AND page = ? AND kind != 'reference' ORDER BY idx DESC LIMIT 1",
+            (body.paperId, para["page"] - 1),
+        ).fetchone()
+        if prev_para:
+            prev_text = prev_para["source_text"] or ""
+            prev_translated = prev_para["translated_text"] or ""
+        else:
+            prev_pg = conn.execute(
+                "SELECT raw_text, blocks_json FROM paper_pages WHERE paper_id = ? AND page = ?",
+                (body.paperId, para["page"] - 1),
+            ).fetchone()
+            if prev_pg:
+                prev_text = extract_boundary_snippet(
+                    prev_pg["blocks_json"] or "[]",
+                    prev_pg["raw_text"] or "",
+                    side="tail",
+                    max_chars=360,
+                )
+
+    next_text = ""
+    last_idx_row = conn.execute(
+        "SELECT MAX(idx) AS max_idx FROM paragraphs WHERE paper_id = ? AND page = ?",
+        (body.paperId, para["page"]),
     ).fetchone()
+    is_last_on_page = last_idx_row and int(para["idx"]) == int(last_idx_row["max_idx"] or 0)
+    src_stripped = (para["source_text"] or "").rstrip()
+    if is_last_on_page and src_stripped and src_stripped[-1] not in ".!?。！？:\"'”’)]":
+        next_para = conn.execute(
+            "SELECT source_text FROM paragraphs WHERE paper_id = ? AND page = ? AND kind != 'reference' ORDER BY idx ASC LIMIT 1",
+            (body.paperId, para["page"] + 1),
+        ).fetchone()
+        if next_para:
+            next_text = next_para["source_text"] or ""
+        else:
+            next_pg = conn.execute(
+                "SELECT raw_text, blocks_json FROM paper_pages WHERE paper_id = ? AND page = ?",
+                (body.paperId, para["page"] + 1),
+            ).fetchone()
+            if next_pg:
+                next_text = extract_boundary_snippet(
+                    next_pg["blocks_json"] or "[]",
+                    next_pg["raw_text"] or "",
+                    side="head",
+                    max_chars=360,
+                )
+
     settings = get_all_settings()
     glossary = [
         dict(r)
@@ -297,7 +360,9 @@ async def translate_single_paragraph(body: SingleTranslateBody):
     system_prompt, user_prompt = build_single_paragraph_translate_prompt(
         source_text=para["source_text"],
         paper_title=paper["title"] or "",
-        prev_text=prev_para["source_text"] if prev_para else "",
+        prev_text=prev_text,
+        prev_translated=prev_translated,
+        next_text=next_text,
         target_lang=settings.get("target_lang", "zh-CN"),
         prompt_preset=settings.get("prompt_preset", "academic_accurate"),
         custom_prompt=settings.get("custom_prompt", ""),
@@ -487,3 +552,115 @@ def cancel_paper_job(paper_id: str):
 @router.get("/jobs/active")
 def list_active_jobs():
     return job_manager.list_active_jobs()
+
+
+class MergeCrossPageBody(BaseModel):
+    firstParagraphId: str
+    secondParagraphId: str
+    providerId: Optional[str] = None
+    retranslate: bool = True
+
+
+@router.post("/papers/{paper_id}/paragraphs/merge-cross-page")
+async def merge_cross_page_paragraphs(paper_id: str, body: MergeCrossPageBody):
+    if body.firstParagraphId == body.secondParagraphId:
+        raise HTTPException(status_code=400, detail="不能合并同一段落")
+
+    conn = get_connection()
+    paper = conn.execute("SELECT id, title FROM papers WHERE id = ?", (paper_id,)).fetchone()
+    first = conn.execute(
+        "SELECT * FROM paragraphs WHERE id = ? AND paper_id = ?",
+        (body.firstParagraphId, paper_id),
+    ).fetchone()
+    second = conn.execute(
+        "SELECT * FROM paragraphs WHERE id = ? AND paper_id = ?",
+        (body.secondParagraphId, paper_id),
+    ).fetchone()
+    if not paper or not first or not second:
+        raise HTTPException(status_code=404, detail="待合并的段落不存在")
+    if int(second["page"]) != int(first["page"]) + 1:
+        raise HTTPException(status_code=400, detail="仅支持合并相邻跨页的两个段落")
+
+    merged_source = join_cross_page_text(first["source_text"] or "", second["source_text"] or "")
+    merged_hash = hash_text(merged_source)
+    notes = [n.strip() for n in (first["note"] or "", second["note"] or "") if n.strip()]
+    merged_note = "\n".join(notes)
+    merged_bookmarked = max(int(first["is_bookmarked"] or 0), int(second["is_bookmarked"] or 0))
+    merged_trans = "\n".join(
+        t.strip() for t in (first["translated_text"] or "", second["translated_text"] or "") if t.strip()
+    )
+    provider_id = first["provider_id"] or ""
+    model = first["model"] or ""
+
+    if body.retranslate:
+        provider = _resolve_provider(body.providerId)
+        if provider:
+            prev_para = conn.execute(
+                "SELECT source_text, translated_text FROM paragraphs WHERE paper_id = ? AND page = ? AND idx = ?",
+                (paper_id, first["page"], int(first["idx"]) - 1),
+            ).fetchone()
+            settings = get_all_settings()
+            glossary = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM glossary WHERE paper_id = '' OR paper_id = ? ORDER BY LENGTH(source_term) DESC",
+                    (paper_id,),
+                ).fetchall()
+            ]
+            system_prompt, user_prompt = build_single_paragraph_translate_prompt(
+                source_text=merged_source,
+                paper_title=paper["title"] or "",
+                prev_text=prev_para["source_text"] if prev_para else "",
+                prev_translated=prev_para["translated_text"] if prev_para else "",
+                target_lang=settings.get("target_lang", "zh-CN"),
+                prompt_preset=settings.get("prompt_preset", "academic_accurate"),
+                custom_prompt=settings.get("custom_prompt", ""),
+                glossary_items=glossary,
+            )
+            try:
+                translated = (await complete_once(provider, system_prompt, user_prompt, timeout_sec=60.0)).strip()
+                if translated:
+                    merged_trans = translated
+                    provider_id = provider["id"]
+                    model = provider["model"]
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=f"合并重译失败（未改动原段落）: {exc}")
+
+    now = _now()
+    with db_tx() as wconn:
+        wconn.execute(
+            """
+            UPDATE paragraphs
+            SET source_text = ?, translated_text = ?, text_hash = ?,
+                note = ?, is_bookmarked = ?, provider_id = ?, model = ?, updated_at = ?
+            WHERE id = ? AND paper_id = ?
+            """,
+            (
+                merged_source,
+                merged_trans,
+                merged_hash,
+                merged_note,
+                merged_bookmarked,
+                provider_id,
+                model,
+                now,
+                first["id"],
+                paper_id,
+            ),
+        )
+        wconn.execute(
+            "DELETE FROM paragraphs WHERE id = ? AND paper_id = ?",
+            (second["id"], paper_id),
+        )
+        remaining = wconn.execute(
+            "SELECT id FROM paragraphs WHERE paper_id = ? AND page = ? ORDER BY idx ASC",
+            (paper_id, second["page"]),
+        ).fetchall()
+        for new_idx, r in enumerate(remaining):
+            wconn.execute(
+                "UPDATE paragraphs SET idx = ? WHERE id = ?",
+                (new_idx, r["id"]),
+            )
+
+    updated = conn.execute("SELECT * FROM paragraphs WHERE id = ?", (first["id"],)).fetchone()
+    return {"merged": dict(updated), "deletedId": second["id"]}

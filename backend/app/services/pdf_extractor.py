@@ -45,6 +45,48 @@ def format_blocks_for_ai(blocks: List[Dict[str, Any]]) -> str:
     return "\n\n".join(lines)
 
 
+def extract_boundary_snippet(
+    blocks_json: str,
+    raw_text: str,
+    side: str,
+    max_chars: int = 480,
+) -> str:
+    """
+    Extract a clean tail or head snippet from an adjacent page for cross-page context.
+    Filters obvious running headers (y < 0.08, short) and footers/page numbers (y > 0.92, short).
+    """
+    texts: List[str] = []
+    try:
+        blocks = json.loads(blocks_json or "[]")
+        if isinstance(blocks, list) and blocks:
+            for b in blocks:
+                if not isinstance(b, dict):
+                    continue
+                t = (b.get("text") or "").strip()
+                if not t:
+                    continue
+                y = float(b.get("y", 0.5))
+                if y < 0.08 and len(t) < 80:
+                    continue
+                if y > 0.92 and (len(t) < 50 or re.fullmatch(r"[\d\s\-–—/]+", t)):
+                    continue
+                texts.append(t)
+    except Exception:
+        texts = []
+
+    if not texts and (raw_text or "").strip():
+        texts = [seg.strip() for seg in (raw_text or "").split("\n\n") if seg.strip()]
+
+    if not texts:
+        return ""
+
+    if side == "tail":
+        joined = "\n".join(texts[-3:])
+        return joined[-max_chars:].strip()
+    joined = "\n".join(texts[:3])
+    return joined[:max_chars].strip()
+
+
 def extract_pdf_pages(file_path: Path) -> Dict[str, Any]:
     """Extract PDF metadata and per-page raw layout blocks ONLY. Never invokes AI or auto-translates."""
     doc = pymupdf.open(str(file_path))

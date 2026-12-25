@@ -364,5 +364,118 @@ class TestPaperSearch(unittest.TestCase):
                 db_mod._initialized = old_init
 
 
+class TestCrossPageContinuity(unittest.IsolatedAsyncioTestCase):
+    def test_extract_boundary_snippet_filters_headers_and_footers(self):
+        from app.services.pdf_extractor import extract_boundary_snippet
+
+        blocks = [
+            {"y": 0.02, "text": "IEEE TRANSACTIONS ON AI"},
+            {"y": 0.14, "text": "continues cleanly from the previous page."},
+            {"y": 0.84, "text": "The model achieves state-of-the-art perfor-"},
+            {"y": 0.96, "text": "12"},
+        ]
+        head = extract_boundary_snippet(json.dumps(blocks), "", side="head", max_chars=200)
+        tail = extract_boundary_snippet(json.dumps(blocks), "", side="tail", max_chars=200)
+        self.assertNotIn("IEEE TRANSACTIONS", head)
+        self.assertIn("continues cleanly", head)
+        self.assertTrue(tail.endswith("perfor-"))
+        self.assertNotIn("\n12", tail)
+
+    def test_join_cross_page_text_and_prompt_context(self):
+        from app.services.ai_splitter import build_page_split_translate_prompt, join_cross_page_text
+
+        self.assertEqual(
+            join_cross_page_text("achieves high perfor-", "mance on benchmarks."),
+            "achieves high performance on benchmarks.",
+        )
+        self.assertEqual(
+            join_cross_page_text("The transformer model", "uses self-attention."),
+            "The transformer model uses self-attention.",
+        )
+        sys_p, usr_p = build_page_split_translate_prompt(
+            paper_title="Test",
+            page_num=2,
+            blocks_text="[B1 | full | y=0.10]\nmance improves.",
+            prev_context="原文：achieves high perfor-",
+            next_context="Next section begins here.",
+        )
+        self.assertIn("跨页连贯性规则", sys_p)
+        self.assertIn("上一页末尾参考", usr_p)
+        self.assertIn("下一页开头参考", usr_p)
+
+    async def test_merge_cross_page_paragraphs(self):
+        import app.db as db_mod
+        from app.routes.translate import MergeCrossPageBody, merge_cross_page_paragraphs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "merge.db"
+            old_db_path = db_mod.DB_PATH
+            old_init = db_mod._initialized
+            if hasattr(db_mod._local, "conn"):
+                db_mod._local.conn.close()
+                delattr(db_mod._local, "conn")
+
+            try:
+                db_mod.DB_PATH = db_path
+                db_mod._initialized = False
+                db_mod.init_db()
+                conn = db_mod.get_connection()
+                now = "2026-12-26T00:00:00Z"
+                conn.execute(
+                    "INSERT INTO papers (id, title, has_pdf, page_count, created_at, updated_at) VALUES ('pm1', 'Merge Paper', 1, 2, ?, ?)",
+                    (now, now),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO providers (id, name, protocol, base_url, api_key, model, is_default, created_at, updated_at)
+                    VALUES ('pv1', 'Mock', 'openai_chat', 'https://x', 'k', 'm1', 1, ?, ?)
+                    """,
+                    (now, now),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO paragraphs (id, paper_id, page, idx, kind, source_text, translated_text, text_hash, note, is_bookmarked, created_at, updated_at)
+                    VALUES
+                      ('f1', 'pm1', 1, 0, 'paragraph', 'We observe a strong improve-', '我们观察到显著改', 'h1', 'Note A', 0, ?, ?),
+                      ('s1', 'pm1', 2, 0, 'paragraph', 'ment across all tasks.', '进。', 'h2', 'Note B', 1, ?, ?),
+                      ('s2', 'pm1', 2, 1, 'paragraph', 'Next paragraph.', '下一段。', 'h3', '', 0, ?, ?)
+                    """,
+                    (now, now, now, now, now, now),
+                )
+                conn.commit()
+
+                with patch(
+                    "app.routes.translate.complete_once",
+                    new=AsyncMock(return_value="我们观察到所有任务上都有显著改进。"),
+                ):
+                    res = await merge_cross_page_paragraphs(
+                        "pm1",
+                        MergeCrossPageBody(
+                            firstParagraphId="f1",
+                            secondParagraphId="s1",
+                            retranslate=True,
+                        ),
+                    )
+                self.assertEqual(res["deletedId"], "s1")
+                self.assertEqual(
+                    res["merged"]["source_text"],
+                    "We observe a strong improvement across all tasks.",
+                )
+                self.assertEqual(res["merged"]["translated_text"], "我们观察到所有任务上都有显著改进。")
+                self.assertEqual(res["merged"]["note"], "Note A\nNote B")
+                self.assertEqual(res["merged"]["is_bookmarked"], 1)
+
+                p2_rows = conn.execute(
+                    "SELECT id, idx FROM paragraphs WHERE paper_id = 'pm1' AND page = 2 ORDER BY idx ASC"
+                ).fetchall()
+                self.assertEqual([(r["id"], r["idx"]) for r in p2_rows], [("s2", 0)])
+            finally:
+                if hasattr(db_mod._local, "conn"):
+                    db_mod._local.conn.close()
+                    delattr(db_mod._local, "conn")
+                db_mod.DB_PATH = old_db_path
+                db_mod._initialized = old_init
+
+
 if __name__ == "__main__":
     unittest.main()

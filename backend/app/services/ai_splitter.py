@@ -3,6 +3,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from .ai_protocols import complete_once
+from .pdf_extractor import extract_boundary_snippet
 
 PROMPT_PRESETS: List[Dict[str, str]] = [
     {
@@ -63,6 +64,86 @@ def _glossary_block(text: str, glossary_items: List[Dict[str, Any]]) -> str:
     return "\n\n请严格遵循以下术语对照：\n" + "\n".join(lines)
 
 
+def join_cross_page_text(first_text: str, second_text: str) -> str:
+    """Join two paragraphs split across a page break, removing trailing soft hyphens."""
+    a = (first_text or "").strip()
+    b = (second_text or "").strip()
+    if not a:
+        return b
+    if not b:
+        return a
+    if re.search(r"[A-Za-z]-$", a) and re.match(r"^[a-z]", b):
+        return a[:-1] + b
+    return f"{a} {b}"
+
+
+def get_adjacent_page_context(conn: Any, paper_id: str, page_num: int) -> Tuple[str, str]:
+    """
+    Collect clean context snippets from page_num - 1 (tail) and page_num + 1 (head)
+    so AI can keep cross-page translation continuous without duplicating adjacent text.
+    """
+    prev_context = ""
+    if page_num > 1:
+        prev_paras = conn.execute(
+            """
+            SELECT source_text, translated_text FROM paragraphs
+            WHERE paper_id = ? AND page = ? AND kind != 'reference'
+            ORDER BY idx DESC LIMIT 2
+            """,
+            (paper_id, page_num - 1),
+        ).fetchall()
+        if prev_paras:
+            parts: List[str] = []
+            for r in reversed(prev_paras):
+                src = (r["source_text"] or "").strip()
+                tr = (r["translated_text"] or "").strip()
+                if not src:
+                    continue
+                if tr:
+                    parts.append(f"原文：{src}\n译文：{tr}")
+                else:
+                    parts.append(f"原文：{src}")
+            prev_context = "\n---\n".join(parts)[-600:].strip()
+        else:
+            prev_pg = conn.execute(
+                "SELECT raw_text, blocks_json FROM paper_pages WHERE paper_id = ? AND page = ?",
+                (paper_id, page_num - 1),
+            ).fetchone()
+            if prev_pg:
+                prev_context = extract_boundary_snippet(
+                    prev_pg["blocks_json"] or "[]",
+                    prev_pg["raw_text"] or "",
+                    side="tail",
+                    max_chars=480,
+                )
+
+    next_context = ""
+    next_para = conn.execute(
+        """
+        SELECT source_text FROM paragraphs
+        WHERE paper_id = ? AND page = ? AND kind != 'reference'
+        ORDER BY idx ASC LIMIT 1
+        """,
+        (paper_id, page_num + 1),
+    ).fetchone()
+    if next_para and (next_para["source_text"] or "").strip():
+        next_context = (next_para["source_text"] or "").strip()[:480]
+    else:
+        next_pg = conn.execute(
+            "SELECT raw_text, blocks_json FROM paper_pages WHERE paper_id = ? AND page = ?",
+            (paper_id, page_num + 1),
+        ).fetchone()
+        if next_pg:
+            next_context = extract_boundary_snippet(
+                next_pg["blocks_json"] or "[]",
+                next_pg["raw_text"] or "",
+                side="head",
+                max_chars=480,
+            )
+
+    return prev_context, next_context
+
+
 def build_page_split_translate_prompt(
     paper_title: str,
     page_num: int,
@@ -73,6 +154,8 @@ def build_page_split_translate_prompt(
     custom_prompt: str = "",
     glossary_items: Optional[List[Dict[str, Any]]] = None,
     skip_references: bool = True,
+    prev_context: str = "",
+    next_context: str = "",
 ) -> Tuple[str, str]:
     style = _get_style_instruction(prompt_preset, custom_prompt, target_lang)
     g_block = _glossary_block(blocks_text, glossary_items or [])
@@ -95,6 +178,13 @@ def build_page_split_translate_prompt(
             if skip_references
             else "6. 对于 References 条目也给出简洁译文或保留作者/年份/标题信息。"
         )
+        cross_page_rule = (
+            "\n8. **跨页连贯性规则**：若下方提供了「上一页末尾参考」或「下一页开头参考」，它们仅作语境衔接与指代/术语一致参考，**绝对禁止重复输出它们**。"
+            "若本页开头接续上一页未完句子，译文应自然承接主语、代词与术语；"
+            "若本页末尾句子尚未结束（跨到下一页），请结合下一页开头把握中文语序，但不要把未完句强行补成完整句号。"
+            if (prev_context or next_context)
+            else ""
+        )
         system_prompt = (
             f"{style}{g_block}\n\n"
             "任务：我将提供一页带有位置标注（left/right/full 和纵向坐标 y=0~1）的 PDF 文本块。\n"
@@ -107,11 +197,23 @@ def build_page_split_translate_prompt(
             "5. kind 只能取：title、heading、abstract、paragraph、caption、reference。\n"
             f"{ref_rule}\n"
             "7. 务必保证 JSON 字符串内的引号、反斜杠（如 LaTeX 命令 \\alpha 写作 \\\\alpha）正确转义。"
+            f"{cross_page_rule}"
         )
 
     title_hint = f"论文标题：《{paper_title}》\n" if paper_title else ""
+    ctx_parts: List[str] = []
+    if prev_context.strip():
+        ctx_parts.append(
+            f"[上一页末尾参考（仅作上下文衔接，禁止重复输出）]\n{prev_context.strip()}"
+        )
+    if next_context.strip():
+        ctx_parts.append(
+            f"[下一页开头参考（仅作断句语义参考，禁止重复输出）]\n{next_context.strip()}"
+        )
+    ctx_block = ("\n\n".join(ctx_parts) + "\n\n") if ctx_parts else ""
     user_prompt = (
         f"{title_hint}当前处理：第 {page_num} 页\n"
+        f"{ctx_block}"
         f"以下为本页提取的带位置标注文本块（请勿输出标注标签如 [B1 | left | y=...]）：\n\n"
         f"{blocks_text}"
     )
@@ -122,6 +224,8 @@ def build_single_paragraph_translate_prompt(
     source_text: str,
     paper_title: str = "",
     prev_text: str = "",
+    prev_translated: str = "",
+    next_text: str = "",
     target_lang: str = "zh-CN",
     prompt_preset: str = "academic_accurate",
     custom_prompt: str = "",
@@ -137,7 +241,11 @@ def build_single_paragraph_translate_prompt(
     if paper_title:
         ctx.append(f"论文标题（仅作参考）：{paper_title}")
     if prev_text:
-        ctx.append(f"上一段末尾（仅作指代连贯参考）：{prev_text[-220:]}")
+        ctx.append(f"上一段末尾原文（仅作指代与术语连贯参考）：{prev_text[-260:]}")
+    if prev_translated:
+        ctx.append(f"上一段末尾译文（保持术语与语气一致）：{prev_translated[-220:]}")
+    if next_text:
+        ctx.append(f"下一段开头原文（仅作跨页语序与语义参考，勿翻译此部分）：{next_text[:260]}")
     user_prompt = (
         "\n".join(ctx) + "\n\n请翻译以下段落：\n" + source_text
         if ctx
