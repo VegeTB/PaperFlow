@@ -1,0 +1,34 @@
+# Dependencies & build outputs
+node_modules/
+client/node_modules/
+client/dist/
+client/android/.gradle/
+client/android/app/build/
+client/android/build/
+client/android/local.properties
+client/android/app/src/main/assets/public/
+.build-tools/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Secrets & local env
+.env
+backend/.env
+client/.env.local
+*.local
+
+# Runtime data & binaries
+data/
+backups/
+*.db
+*.db-wal
+*.db-shm
+*.apk
+
+# Internal logs & handoff notes
+*.log
+.DS_Store
+CODEX_REVIEW_HANDOFF.md
+ANTIGRAVITY_HANDOFF.md

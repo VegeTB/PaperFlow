@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">PaperFlow</string>
+    <string name="title_activity_main">PaperFlow</string>
+    <string name="package_name">com.paperflow.reader</string>
+    <string name="custom_url_scheme">com.paperflow.reader</string>
+</resources>

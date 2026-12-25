@@ -1,0 +1,106 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    font-family:
+      -apple-system,
+      BlinkMacSystemFont,
+      "Segoe UI",
+      "PingFang SC",
+      "Hiragino Sans GB",
+      "Microsoft YaHei",
+      "Noto Sans CJK SC",
+      sans-serif;
+    overflow: hidden;
+  }
+}
+
+.font-reading-serif {
+  font-family:
+    "Georgia",
+    "Charter",
+    "Iowan Old Style",
+    "Songti SC",
+    "Noto Serif CJK SC",
+    "STSong",
+    serif;
+}
+
+/* Smooth subtle scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.45);
+}
+
+@keyframes cursorBlink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+.streaming-cursor::after {
+  content: "▍";
+  display: inline-block;
+  margin-left: 2px;
+  color: #2563eb;
+  animation: cursorBlink 0.9s infinite;
+}
+
+/* Theme tokens for Reader */
+.reader-theme-light {
+  --r-bg: #f8fafc;
+  --r-paper: #ffffff;
+  --r-text: #1e293b;
+  --r-muted: #64748b;
+  --r-border: #e2e8f0;
+  --r-accent: #2563eb;
+  --r-trans-bg: #f1f5ff;
+  --r-trans-text: #1e3a5f;
+  --r-highlight: rgba(37, 99, 235, 0.14);
+}
+
+.reader-theme-sepia {
+  --r-bg: #efe9dc;
+  --r-paper: #f7f3e8;
+  --r-text: #352e25;
+  --r-muted: #766a58;
+  --r-border: #dfd6c3;
+  --r-accent: #9a5b13;
+  --r-trans-bg: #ede5d4;
+  --r-trans-text: #4c3b27;
+  --r-highlight: rgba(154, 91, 19, 0.14);
+}
+
+.reader-theme-dark {
+  --r-bg: #0f172a;
+  --r-paper: #162033;
+  --r-text: #e2e8f0;
+  --r-muted: #94a3b8;
+  --r-border: #26344b;
+  --r-accent: #60a5fa;
+  --r-trans-bg: #1c2b45;
+  --r-trans-text: #bfdbfe;
+  --r-highlight: rgba(96, 165, 250, 0.18);
+}
+
+/* Safe area padding for iPad / mobile standalone PWA */
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}

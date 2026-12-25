@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 420" width="1120" height="420">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L9,3 z" fill="#64748b"/>
+    </marker>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <rect width="1120" height="420" rx="20" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="40" y="44" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="20" font-weight="700" fill="#0f172a">系统架构总览（自托管 · 跨端同步）</text>
+  <text x="40" y="68" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13" fill="#64748b">所有翻译与 PDF 解析均在服务端统一完成，电脑 Web 与安卓平板实时共享同一套 SQLite WAL 数据库</text>
+
+  <!-- Column 1: Clients -->
+  <g transform="translate(40, 108)" filter="url(#shadow)">
+    <rect width="200" height="122" rx="14" fill="#ffffff" stroke="#cbd5e1"/>
+    <rect width="200" height="34" rx="14" fill="#eff6ff"/>
+    <text x="100" y="22" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="13" font-weight="700" fill="#1d4ed8">电脑 Web 端</text>
+    <text x="100" y="60" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="12" fill="#334155">React + Vite + Tailwind</text>
+    <text x="100" y="82" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="12" fill="#475569">无极滚动 · 高清 PDF.js</text>
+    <text x="100" y="104" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="11" fill="#64748b">大纲 / 缩略图 / Ctrl+F</text>
+  </g>
+
+  <g transform="translate(40, 254)" filter="url(#shadow)">
+    <rect width="200" height="122" rx="14" fill="#ffffff" stroke="#cbd5e1"/>
+    <rect width="200" height="34" rx="14" fill="#ecfdf5"/>
+    <text x="100" y="22" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="13" font-weight="700" fill="#047857">安卓平板 APK</text>
+    <text x="100" y="60" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="12" fill="#334155">Capacitor 6 WebView</text>
+    <text x="100" y="82" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="12" fill="#475569">可配置服务端地址</text>
+    <text x="100" y="104" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="11" fill="#64748b">移动端抽屉与分栏适配</text>
+  </g>
+
+  <!-- Column 2: Caddy -->
+  <g transform="translate(290, 178)" filter="url(#shadow)">
+    <rect width="160" height="130" rx="14" fill="#ffffff" stroke="#cbd5e1"/>
+    <rect width="160" height="34" rx="14" fill="#fef3c7"/>
+    <text x="80" y="22" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="13" font-weight="700" fill="#b45309">Caddy 反向代理</text>
+    <text x="80" y="60" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="12" fill="#334155">HTTPS / 端口转发</text>
+    <text x="80" y="82" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="11" fill="#475569">SSE 零缓冲流式透传</text>
+    <text x="80" y="104" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="11" fill="#64748b">屏蔽 /docs /redoc</text>
+  </g>
+
+  <!-- Column 3: FastAPI -->
+  <g transform="translate(500, 108)" filter="url(#shadow)">
+    <rect width="290" height="268" rx="14" fill="#ffffff" stroke="#93c5fd" stroke-width="1.5"/>
+    <rect width="290" height="38" rx="14" fill="#1e40af"/>
+    <text x="145" y="24" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="14" font-weight="700" fill="#ffffff">FastAPI 统一后端（Python 3.12）</text>
+
+    <rect x="16" y="54" width="258" height="36" rx="8" fill="#f1f5f9"/>
+    <text x="145" y="77" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#0f172a">访问鉴权 · 限流 · SSRF 防护 · CORS</text>
+
+    <rect x="16" y="102" width="124" height="50" rx="8" fill="#eff6ff"/>
+    <text x="78" y="124" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="600" fill="#1e3a8a">PyMuPDF 解析</text>
+    <text x="78" y="142" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="10" fill="#475569">双栏分块与原件保存</text>
+
+    <rect x="150" y="102" width="124" height="50" rx="8" fill="#eef2ff"/>
+    <text x="212" y="124" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="600" fill="#3730a3">AI 1:1 拆分流</text>
+    <text x="212" y="142" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="10" fill="#475569">NDJSON 截断保护</text>
+
+    <rect x="16" y="164" width="124" height="46" rx="8" fill="#f0fdf4"/>
+    <text x="78" y="185" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="600" fill="#166534">后台任务队列</text>
+    <text x="78" y="201" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="10" fill="#475569">断点续跑 / 手动终止</text>
+
+    <rect x="150" y="164" width="124" height="46" rx="8" fill="#fffbeb"/>
+    <text x="212" y="185" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="600" fill="#92400e">全文与批注检索</text>
+    <text x="212" y="201" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="10" fill="#475569">原文 / 译文 / 批注</text>
+
+    <rect x="16" y="220" width="258" height="34" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="145" y="241" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11" fill="#475569">RIS 批量解析 · DOI / arXiv · OA 自动取 PDF</text>
+  </g>
+
+  <!-- Column 4: Storage & External APIs -->
+  <g transform="translate(840, 108)" filter="url(#shadow)">
+    <rect width="240" height="84" rx="14" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="120" y="28" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="13" font-weight="700" fill="#0f172a">SQLite (WAL) + 原件</text>
+    <text x="120" y="50" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="11" fill="#475569">library.db · data/pdfs/*.pdf</text>
+    <text x="120" y="69" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="11" fill="#64748b">原始字节零压缩直出</text>
+  </g>
+
+  <g transform="translate(840, 206)" filter="url(#shadow)">
+    <rect width="240" height="80" rx="14" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="120" y="27" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="13" font-weight="700" fill="#4338ca">第三方 AI 协议网关</text>
+    <text x="120" y="48" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="11" fill="#475569">Responses · Chat · Anthropic</text>
+    <text x="120" y="66" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="11" fill="#64748b">Gemini · 自定义中转 API</text>
+  </g>
+
+  <g transform="translate(840, 300)" filter="url(#shadow)">
+    <rect width="240" height="76" rx="14" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="120" y="26" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="13" font-weight="700" fill="#0f766e">开放获取元数据与 PDF</text>
+    <text x="120" y="47" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="11" fill="#475569">arXiv · OpenAlex · Unpaywall</text>
+    <text x="120" y="63" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="11" fill="#64748b">Crossref · Semantic Scholar</text>
+  </g>
+
+  <!-- Arrows -->
+  <path d="M240 169 L290 222" stroke="#64748b" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <path d="M240 315 L290 264" stroke="#64748b" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <path d="M450 243 L500 243" stroke="#64748b" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <path d="M790 156 L840 150" stroke="#64748b" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <path d="M790 246 L840 246" stroke="#64748b" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <path d="M790 330 L840 336" stroke="#64748b" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+</svg>

@@ -1,0 +1,12 @@
+{
+  "name": "paperflow",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Self-hosted AI academic paper library & 1:1 bilingual reader (Web + Android APK)",
+  "scripts": {
+    "dev": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "test": "npm --prefix client run test",
+    "cap:sync": "npm --prefix client run build && npm --prefix client exec cap sync android"
+  }
+}

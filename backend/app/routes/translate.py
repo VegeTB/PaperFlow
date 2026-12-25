@@ -1,0 +1,489 @@
+import json
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+
+from ..auth import require_auth
+from ..db import db_tx, get_all_settings, get_connection
+from ..services.ai_protocols import stream_completion
+from ..services.ai_splitter import (
+    PROMPT_PRESETS,
+    IncrementalJsonObjectExtractor,
+    build_explain_prompt,
+    build_page_split_translate_prompt,
+    build_single_paragraph_translate_prompt,
+)
+from ..services.job_manager import job_manager
+from ..services.pdf_extractor import format_blocks_for_ai, hash_text
+
+router = APIRouter(prefix="/api", tags=["translate"], dependencies=[Depends(require_auth)])
+
+
+def _sse(payload: Dict[str, Any]) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _resolve_provider(provider_id: Optional[str]) -> Optional[Dict[str, Any]]:
+    conn = get_connection()
+    if provider_id and provider_id.strip():
+        row = conn.execute("SELECT * FROM providers WHERE id = ?", (provider_id.strip(),)).fetchone()
+        if row:
+            return dict(row)
+    row = conn.execute(
+        "SELECT * FROM providers ORDER BY is_default DESC, created_at ASC LIMIT 1"
+    ).fetchone()
+    return dict(row) if row else None
+
+
+class PageSplitTranslateBody(BaseModel):
+    providerId: Optional[str] = None
+    mode: str = "split_and_translate"  # 'split_and_translate' | 'split_only'
+    skipReferences: bool = True
+
+
+@router.post("/papers/{paper_id}/pages/{page_num}/ai-split-translate")
+async def ai_split_translate_page(
+    paper_id: str,
+    page_num: int,
+    body: PageSplitTranslateBody,
+    request: Request,
+):
+    """User-triggered SSE endpoint: AI splits a PDF page into clean reading-order paragraphs and 1:1 translations."""
+    conn = get_connection()
+    paper = conn.execute("SELECT id, title FROM papers WHERE id = ?", (paper_id,)).fetchone()
+    pg = conn.execute(
+        "SELECT page, raw_text, blocks_json FROM paper_pages WHERE paper_id = ? AND page = ?",
+        (paper_id, page_num),
+    ).fetchone()
+    if not paper or not pg:
+        raise HTTPException(status_code=404, detail="论文或页面不存在")
+
+    provider = _resolve_provider(body.providerId)
+    if not provider:
+        raise HTTPException(status_code=400, detail="请先在设置中添加并配置至少一个 AI 模型接口")
+
+    # Ensure generous max_tokens for full-page JSONLines output
+    provider_cfg = {**provider, "max_tokens": max(int(provider.get("max_tokens") or 4096), 4096)}
+    settings = get_all_settings()
+    glossary = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM glossary WHERE paper_id = '' OR paper_id = ? ORDER BY LENGTH(source_term) DESC",
+            (paper_id,),
+        ).fetchall()
+    ]
+
+    try:
+        blocks = json.loads(pg["blocks_json"] or "[]")
+        blocks_text = format_blocks_for_ai(blocks) if blocks else pg["raw_text"]
+    except Exception:
+        blocks_text = pg["raw_text"]
+
+    if not (blocks_text or "").strip():
+        raise HTTPException(status_code=400, detail="本页无可用文本（可能是纯图片或扫描页）")
+
+    mode = "split_only" if body.mode == "split_only" else "split_and_translate"
+    system_prompt, user_prompt = build_page_split_translate_prompt(
+        paper_title=paper["title"] or "",
+        page_num=page_num,
+        blocks_text=blocks_text,
+        mode=mode,
+        target_lang=settings.get("target_lang", "zh-CN"),
+        prompt_preset=settings.get("prompt_preset", "academic_accurate"),
+        custom_prompt=settings.get("custom_prompt", ""),
+        glossary_items=glossary,
+        skip_references=body.skipReferences,
+    )
+
+    async def event_gen():
+        yield _sse(
+            {
+                "type": "status",
+                "message": "正在由 AI 智能拆分并翻译本页..." if mode == "split_and_translate" else "正在由 AI 智能拆分本页段落...",
+                "providerName": provider["name"],
+                "model": provider["model"],
+            }
+        )
+
+        # Preserve existing notes/bookmarks for identical source text_hash on re-run
+        old_rows = get_connection().execute(
+            "SELECT text_hash, note, is_bookmarked FROM paragraphs WHERE paper_id = ? AND page = ?",
+            (paper_id, page_num),
+        ).fetchall()
+        preserved: Dict[str, Dict[str, Any]] = {}
+        for r in old_rows:
+            if (r["note"] or "").strip() or r["is_bookmarked"]:
+                preserved[r["text_hash"]] = {
+                    "note": r["note"] or "",
+                    "is_bookmarked": int(r["is_bookmarked"] or 0),
+                }
+
+        extractor = IncrementalJsonObjectExtractor()
+        emitted: List[Dict[str, Any]] = []
+        raw_acc = ""
+
+        try:
+            async for delta in stream_completion(provider_cfg, system_prompt, user_prompt):
+                if await request.is_disconnected():
+                    return
+                raw_acc += delta
+                items = extractor.feed(delta)
+                for item in items:
+                    th = hash_text(item["source"])
+                    pres = preserved.get(th, {"note": "", "is_bookmarked": 0})
+                    now = _now()
+                    rec = {
+                        "id": str(uuid.uuid4()),
+                        "paper_id": paper_id,
+                        "page": page_num,
+                        "idx": len(emitted),
+                        "kind": item["kind"],
+                        "source_text": item["source"],
+                        "translated_text": item["translation"] if mode == "split_and_translate" else "",
+                        "text_hash": th,
+                        "provider_id": provider["id"],
+                        "model": provider["model"],
+                        "note": pres["note"],
+                        "is_bookmarked": pres["is_bookmarked"],
+                        "created_at": now,
+                        "updated_at": now,
+                    }
+                    emitted.append(rec)
+                    yield _sse({"type": "paragraph", "paragraph": rec})
+
+            # Flush any trailing complete object once
+            for item in extractor.feed("\n"):
+                th = hash_text(item["source"])
+                pres = preserved.get(th, {"note": "", "is_bookmarked": 0})
+                now = _now()
+                rec = {
+                    "id": str(uuid.uuid4()),
+                    "paper_id": paper_id,
+                    "page": page_num,
+                    "idx": len(emitted),
+                    "kind": item["kind"],
+                    "source_text": item["source"],
+                    "translated_text": item["translation"] if mode == "split_and_translate" else "",
+                    "text_hash": th,
+                    "provider_id": provider["id"],
+                    "model": provider["model"],
+                    "note": pres["note"],
+                    "is_bookmarked": pres["is_bookmarked"],
+                    "created_at": now,
+                    "updated_at": now,
+                }
+                emitted.append(rec)
+                yield _sse({"type": "paragraph", "paragraph": rec})
+
+            if extractor.has_unclosed_object():
+                yield _sse({"type": "error", "error": "AI 输出末尾被截断，已保留原有页面内容。请提高模型输出上限后重试。"})
+                return
+
+            if not emitted:
+                snippet = raw_acc.strip().replace("\n", " ")[:220]
+                yield _sse(
+                    {
+                        "type": "error",
+                        "error": f"AI 未返回有效的 JSON Lines 段落，请尝试换用指令遵循更强的模型。片段: {snippet}",
+                    }
+                )
+                return
+
+            now = _now()
+            with db_tx() as wconn:
+                wconn.execute(
+                    "DELETE FROM paragraphs WHERE paper_id = ? AND page = ?",
+                    (paper_id, page_num),
+                )
+                for rec in emitted:
+                    wconn.execute(
+                        """
+                        INSERT INTO paragraphs
+                          (id, paper_id, page, idx, kind, source_text, translated_text, text_hash,
+                           provider_id, model, note, is_bookmarked, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            rec["id"],
+                            rec["paper_id"],
+                            rec["page"],
+                            rec["idx"],
+                            rec["kind"],
+                            rec["source_text"],
+                            rec["translated_text"],
+                            rec["text_hash"],
+                            rec["provider_id"],
+                            rec["model"],
+                            rec["note"],
+                            rec["is_bookmarked"],
+                            rec["created_at"],
+                            rec["updated_at"],
+                        ),
+                    )
+                wconn.execute(
+                    """
+                    UPDATE paper_pages
+                    SET ai_processed = 1, ai_provider_id = ?, ai_model = ?, updated_at = ?
+                    WHERE paper_id = ? AND page = ?
+                    """,
+                    (provider["id"], provider["model"], now, paper_id, page_num),
+                )
+
+            yield _sse(
+                {
+                    "type": "done",
+                    "count": len(emitted),
+                    "mode": mode,
+                    "providerId": provider["id"],
+                    "model": provider["model"],
+                }
+            )
+        except Exception as exc:
+            yield _sse({"type": "error", "error": str(exc)})
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream; charset=utf-8",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+class SingleTranslateBody(BaseModel):
+    paperId: str
+    paragraphId: str
+    providerId: Optional[str] = None
+
+
+@router.post("/translate/paragraph")
+async def translate_single_paragraph(body: SingleTranslateBody):
+    conn = get_connection()
+    paper = conn.execute("SELECT id, title FROM papers WHERE id = ?", (body.paperId,)).fetchone()
+    para = conn.execute(
+        "SELECT * FROM paragraphs WHERE id = ? AND paper_id = ?",
+        (body.paragraphId, body.paperId),
+    ).fetchone()
+    if not paper or not para:
+        raise HTTPException(status_code=404, detail="论文或段落不存在")
+
+    provider = _resolve_provider(body.providerId)
+    if not provider:
+        raise HTTPException(status_code=400, detail="请先配置 AI 模型接口")
+
+    prev_para = conn.execute(
+        "SELECT source_text FROM paragraphs WHERE paper_id = ? AND page = ? AND idx = ?",
+        (body.paperId, para["page"], para["idx"] - 1),
+    ).fetchone()
+    settings = get_all_settings()
+    glossary = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM glossary WHERE paper_id = '' OR paper_id = ? ORDER BY LENGTH(source_term) DESC",
+            (body.paperId,),
+        ).fetchall()
+    ]
+
+    system_prompt, user_prompt = build_single_paragraph_translate_prompt(
+        source_text=para["source_text"],
+        paper_title=paper["title"] or "",
+        prev_text=prev_para["source_text"] if prev_para else "",
+        target_lang=settings.get("target_lang", "zh-CN"),
+        prompt_preset=settings.get("prompt_preset", "academic_accurate"),
+        custom_prompt=settings.get("custom_prompt", ""),
+        glossary_items=glossary,
+    )
+
+    async def event_gen():
+        full = ""
+        try:
+            async for delta in stream_completion(provider, system_prompt, user_prompt):
+                full += delta
+                yield _sse({"type": "delta", "delta": delta})
+            trimmed = full.strip()
+            if trimmed:
+                with db_tx() as wconn:
+                    wconn.execute(
+                        "UPDATE paragraphs SET translated_text=?, provider_id=?, model=?, updated_at=? WHERE id=?",
+                        (trimmed, provider["id"], provider["model"], _now(), para["id"]),
+                    )
+            yield _sse(
+                {
+                    "type": "done",
+                    "text": trimmed,
+                    "providerId": provider["id"],
+                    "model": provider["model"],
+                }
+            )
+        except Exception as exc:
+            yield _sse({"type": "error", "error": str(exc)})
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream; charset=utf-8",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.post("/translate/explain")
+async def explain_paragraph(body: SingleTranslateBody):
+    conn = get_connection()
+    paper = conn.execute("SELECT title FROM papers WHERE id = ?", (body.paperId,)).fetchone()
+    para = conn.execute(
+        "SELECT source_text FROM paragraphs WHERE id = ? AND paper_id = ?",
+        (body.paragraphId, body.paperId),
+    ).fetchone()
+    if not para:
+        raise HTTPException(status_code=404, detail="段落不存在")
+    provider = _resolve_provider(body.providerId)
+    if not provider:
+        raise HTTPException(status_code=400, detail="请先配置 AI 模型接口")
+
+    system_prompt, user_prompt = build_explain_prompt(
+        source_text=para["source_text"],
+        paper_title=paper["title"] if paper else "",
+    )
+
+    async def event_gen():
+        full = ""
+        try:
+            async for delta in stream_completion(provider, system_prompt, user_prompt):
+                full += delta
+                yield _sse({"type": "delta", "delta": delta})
+            yield _sse({"type": "done", "text": full.strip()})
+        except Exception as exc:
+            yield _sse({"type": "error", "error": str(exc)})
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream; charset=utf-8",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.get("/settings")
+def get_settings():
+    return {**get_all_settings(), "presets": PROMPT_PRESETS}
+
+
+class SettingsBody(BaseModel):
+    target_lang: Optional[str] = None
+    prompt_preset: Optional[str] = None
+    custom_prompt: Optional[str] = None
+
+
+@router.put("/settings")
+def save_settings(body: SettingsBody):
+    for key in ("target_lang", "prompt_preset", "custom_prompt"):
+        val = getattr(body, key)
+        if val is not None:
+            with db_tx() as conn:
+                conn.execute(
+                    "INSERT INTO settings (key, value) VALUES (?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (key, val),
+                )
+    return {**get_all_settings(), "presets": PROMPT_PRESETS}
+
+
+@router.get("/glossary")
+def list_glossary(paperId: str = Query(default="")):
+    conn = get_connection()
+    if paperId.strip():
+        rows = conn.execute(
+            "SELECT * FROM glossary WHERE paper_id = '' OR paper_id = ? ORDER BY created_at DESC",
+            (paperId.strip(),),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM glossary ORDER BY paper_id ASC, created_at DESC"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+class GlossaryCreate(BaseModel):
+    source_term: str
+    target_term: str
+    paper_id: Optional[str] = ""
+
+
+@router.post("/glossary", status_code=201)
+def add_glossary(body: GlossaryCreate):
+    src = body.source_term.strip()
+    tgt = body.target_term.strip()
+    if not src or not tgt:
+        raise HTTPException(status_code=400, detail="请填写原文术语与目标译法")
+    gid = str(uuid.uuid4())
+    now = _now()
+    pid = (body.paper_id or "").strip()
+    with db_tx() as conn:
+        conn.execute(
+            "INSERT INTO glossary (id, paper_id, source_term, target_term, created_at) VALUES (?, ?, ?, ?, ?)",
+            (gid, pid, src, tgt, now),
+        )
+    return {"id": gid, "paper_id": pid, "source_term": src, "target_term": tgt, "created_at": now}
+
+
+@router.delete("/glossary/{glossary_id}")
+def delete_glossary(glossary_id: str):
+    with db_tx() as conn:
+        conn.execute("DELETE FROM glossary WHERE id = ?", (glossary_id,))
+    return {"ok": True}
+
+
+class FullTranslateJobBody(BaseModel):
+    providerId: Optional[str] = None
+    mode: str = "split_and_translate"
+    skipExisting: bool = True
+    skipReferences: bool = True
+
+
+@router.post("/papers/{paper_id}/jobs/full-translate")
+async def start_full_translate_job(paper_id: str, body: FullTranslateJobBody):
+    provider = _resolve_provider(body.providerId)
+    if not provider:
+        raise HTTPException(status_code=400, detail="请先在设置中添加并配置至少一个 AI 模型接口")
+    try:
+        return job_manager.start_job(
+            paper_id=paper_id,
+            provider=provider,
+            mode=body.mode,
+            skip_existing=body.skipExisting,
+            skip_references=body.skipReferences,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/papers/{paper_id}/jobs/latest")
+def get_latest_paper_job(paper_id: str):
+    return {"job": job_manager.get_latest_job(paper_id)}
+
+
+@router.post("/papers/{paper_id}/jobs/cancel")
+def cancel_paper_job(paper_id: str):
+    job = job_manager.cancel_job(paper_id)
+    return {"ok": True, "job": job}
+
+
+@router.get("/jobs/active")
+def list_active_jobs():
+    return job_manager.list_active_jobs()

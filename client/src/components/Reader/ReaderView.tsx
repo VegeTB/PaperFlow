@@ -1,0 +1,1489 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BookText,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Columns2,
+  Download,
+  FileCode2,
+  FileText,
+  Layers,
+  Loader2,
+  PanelLeft,
+  PlayCircle,
+  RefreshCw,
+  Search,
+  Settings,
+  Sparkles,
+  Square,
+  Star,
+  X,
+} from 'lucide-react';
+import { api, streamSSE } from '../../api/client';
+import {
+  DEFAULT_READER_PREFS,
+  type PageSummary,
+  type Paper,
+  type Paragraph,
+  type Provider,
+  type ReaderPreferences,
+  type SearchMatch,
+  type SearchScope,
+  type TranslationJob,
+} from '../../types';
+import { ReaderToolbar } from './ReaderToolbar';
+import { SplitAlignedView } from './SplitAlignedView';
+import { FlowBilingualView } from './FlowBilingualView';
+import { PdfSyncView } from './PdfSyncView';
+import { ReaderSidebar, type SidebarTab } from './ReaderSidebar';
+import { renderHighlightedText } from './highlightText';
+
+const PREFS_KEY = 'paperflow_reader_prefs_v2';
+
+function loadPrefs(): ReaderPreferences {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (!raw) return DEFAULT_READER_PREFS;
+    return { ...DEFAULT_READER_PREFS, ...JSON.parse(raw) };
+  } catch {
+    return DEFAULT_READER_PREFS;
+  }
+}
+
+interface ReaderViewProps {
+  paper: Paper;
+  providers: Provider[];
+  onBack: () => void;
+  onOpenSettings: (tab?: 'providers' | 'glossary' | 'server') => void;
+}
+
+const FIELD_BADGES: Record<SearchMatch['field'], { label: string; cls: string }> = {
+  source: { label: '原文', cls: 'bg-blue-100 text-blue-700' },
+  translation: { label: '译文', cls: 'bg-emerald-100 text-emerald-700' },
+  note: { label: '批注', cls: 'bg-amber-100 text-amber-800' },
+  raw: { label: '未拆分原文', cls: 'bg-slate-200 text-slate-700' },
+};
+
+export const ReaderView: React.FC<ReaderViewProps> = ({
+  paper: initialPaper,
+  providers,
+  onBack,
+  onOpenSettings,
+}) => {
+  const [paper, setPaper] = useState<Paper>(initialPaper);
+  const [pagesSummary, setPagesSummary] = useState<PageSummary[]>([]);
+  const [allParagraphs, setAllParagraphs] = useState<Paragraph[]>([]);
+  const [loadingDoc, setLoadingDoc] = useState(true);
+
+  const [currentPage, setCurrentPage] = useState<number>(initialPaper.last_page || 1);
+  const currentPageRef = useRef<number>(currentPage);
+  currentPageRef.current = currentPage;
+  const [pageJumpNonce, setPageJumpNonce] = useState(0);
+
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const ignoreObserverUntilRef = useRef<number>(0);
+  const saveLastPageTimerRef = useRef<number | null>(null);
+  const didInitialScrollRef = useRef<boolean>(false);
+
+  const [prefs, setPrefs] = useState<ReaderPreferences>(loadPrefs);
+  const [showStylePanel, setShowStylePanel] = useState(false);
+
+  // Lazy raw text preview cache per page (fetched on user click only)
+  const [rawPreviews, setRawPreviews] = useState<Record<number, string>>({});
+  const [openRawPages, setOpenRawPages] = useState<Record<number, boolean>>({});
+  const [loadingRawPages, setLoadingRawPages] = useState<Record<number, boolean>>({});
+
+  // Sidebar drawer (Outline | Thumbnails | Notes)
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('outline');
+
+  // In-paper search state
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchScope, setSearchScope] = useState<SearchScope>('all');
+  const [searchResults, setSearchResults] = useState<SearchMatch[]>([]);
+  const [searchTotal, setSearchTotal] = useState(0);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchIdx, setSearchIdx] = useState(0);
+  const [showSearchDropdown, setShowSearchDropdown] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Highlight flash for jumped paragraph
+  const [highlightedParaId, setHighlightedParaId] = useState<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  // Batch pages modal
+  const [showBatchModal, setShowBatchModal] = useState(false);
+  const [batchStart, setBatchStart] = useState(1);
+  const [batchEnd, setBatchEnd] = useState(Math.min(3, initialPaper.page_count || 1));
+
+  // Active AI provider
+  const defaultProvider = providers.find((p) => p.is_default) || providers[0];
+  const [activeProviderId, setActiveProviderId] = useState<string | undefined>(defaultProvider?.id);
+
+  // Streaming AI page split/translate state (strictly user-triggered!)
+  const [aiRunning, setAiRunning] = useState(false);
+  const [aiStatusMsg, setAiStatusMsg] = useState('');
+  const [aiError, setAiError] = useState('');
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Persistent server-side background full-paper job
+  const [bgJob, setBgJob] = useState<TranslationJob | null>(null);
+  const prevCompletedRef = useRef<number>(0);
+
+  // Per-paragraph manual retranslate state
+  const [paraStates, setParaStates] = useState<
+    Record<string, { loading: boolean; text: string; error?: string }>
+  >({});
+
+  useEffect(() => {
+    if (!activeProviderId && defaultProvider?.id) setActiveProviderId(defaultProvider.id);
+    else if (
+      activeProviderId &&
+      providers.length > 0 &&
+      !providers.some((p) => p.id === activeProviderId)
+    ) {
+      setActiveProviderId(defaultProvider?.id);
+    }
+  }, [providers, activeProviderId, defaultProvider?.id]);
+
+  const updatePrefs = useCallback((patch: Partial<ReaderPreferences>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  const refreshSummariesAndParagraphs = useCallback(async () => {
+    const [summaries, paras] = await Promise.all([
+      api.getPages(initialPaper.id),
+      api.getParagraphs(initialPaper.id),
+    ]);
+    setPagesSummary(summaries);
+    setAllParagraphs(paras);
+  }, [initialPaper.id]);
+
+  const scheduleSaveLastPage = useCallback(
+    (pageNum: number) => {
+      if (saveLastPageTimerRef.current) window.clearTimeout(saveLastPageTimerRef.current);
+      saveLastPageTimerRef.current = window.setTimeout(() => {
+        void api.updatePaper(initialPaper.id, { last_page: pageNum }).catch(() => undefined);
+      }, 650);
+    },
+    [initialPaper.id]
+  );
+
+  // Initial load: all pages summary + all paragraphs (zero AI calls!)
+  useEffect(() => {
+    didInitialScrollRef.current = false;
+    setLoadingDoc(true);
+    void api.updatePaper(initialPaper.id, { mark_opened: true }).then(setPaper).catch(() => undefined);
+    void refreshSummariesAndParagraphs().finally(() => setLoadingDoc(false));
+    void api
+      .getLatestJob(initialPaper.id)
+      .then((res) => {
+        setBgJob(res.job);
+        prevCompletedRef.current = res.job?.completed_pages || 0;
+      })
+      .catch(() => undefined);
+
+    return () => {
+      if (saveLastPageTimerRef.current) window.clearTimeout(saveLastPageTimerRef.current);
+      if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+    };
+  }, [initialPaper.id, refreshSummariesAndParagraphs]);
+
+  // Restore scroll position to paper.last_page once document finishes loading
+  useEffect(() => {
+    if (loadingDoc || didInitialScrollRef.current) return;
+    if (prefs.viewMode === 'pdf_sync') {
+      didInitialScrollRef.current = true;
+      return;
+    }
+    const targetPage = Math.max(1, initialPaper.last_page || 1);
+    didInitialScrollRef.current = true;
+    if (targetPage <= 1) return;
+
+    ignoreObserverUntilRef.current = Date.now() + 500;
+    requestAnimationFrame(() => {
+      const container = scrollContainerRef.current;
+      const el = container?.querySelector<HTMLElement>(`#pf-page-${targetPage}`);
+      if (container && el) {
+        const delta = el.getBoundingClientRect().top - container.getBoundingClientRect().top;
+        container.scrollTo({ top: Math.max(0, container.scrollTop + delta - 12), behavior: 'auto' });
+      }
+    });
+  }, [loadingDoc, initialPaper.last_page, prefs.viewMode]);
+
+  // Poll persistent server-side background job while running (keeps scroll position intact)
+  useEffect(() => {
+    if (!bgJob || bgJob.status !== 'running') return;
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await api.getLatestJob(paper.id);
+        const j = res.job;
+        setBgJob(j);
+        if (!j) return;
+        if (j.completed_pages > prevCompletedRef.current || j.status !== 'running') {
+          prevCompletedRef.current = j.completed_pages;
+          void refreshSummariesAndParagraphs();
+        }
+      } catch {
+        // ignore transient network blip
+      }
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [bgJob?.id, bgJob?.status, paper.id, refreshSummariesAndParagraphs]);
+
+  // Group paragraphs by page
+  const paragraphsByPage = useMemo(() => {
+    const map = new Map<number, Paragraph[]>();
+    for (const p of allParagraphs) {
+      const arr = map.get(p.page);
+      if (arr) arr.push(p);
+      else map.set(p.page, [p]);
+    }
+    return map;
+  }, [allParagraphs]);
+
+  const summaryMap = useMemo(() => {
+    const map = new Map<number, PageSummary>();
+    for (const s of pagesSummary) map.set(s.page, s);
+    return map;
+  }, [pagesSummary]);
+
+  const totalPages = Math.max(1, paper.page_count || pagesSummary.length || 1);
+
+  // Track currentPage smoothly during infinite scroll (split / flow modes)
+  useEffect(() => {
+    if (loadingDoc || prefs.viewMode === 'pdf_sync') return;
+    const root = scrollContainerRef.current;
+    if (!root) return;
+
+    const ratios = new Map<number, number>();
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (Date.now() < ignoreObserverUntilRef.current) return;
+        for (const entry of entries) {
+          const pg = Number((entry.target as HTMLElement).dataset.pageSection);
+          if (!pg) continue;
+          if (entry.isIntersecting) ratios.set(pg, entry.intersectionRatio);
+          else ratios.delete(pg);
+        }
+        let bestPage = 0;
+        let bestRatio = -1;
+        for (const [pg, ratio] of ratios.entries()) {
+          if (ratio > bestRatio || (ratio === bestRatio && pg < bestPage)) {
+            bestRatio = ratio;
+            bestPage = pg;
+          }
+        }
+        if (bestPage > 0 && bestPage !== currentPageRef.current) {
+          setCurrentPage(bestPage);
+          scheduleSaveLastPage(bestPage);
+        }
+      },
+      {
+        root,
+        rootMargin: '-6% 0px -58% 0px',
+        threshold: [0, 0.1, 0.25, 0.5],
+      }
+    );
+
+    const nodes = root.querySelectorAll<HTMLElement>('[data-page-section]');
+    nodes.forEach((n) => obs.observe(n));
+
+    return () => obs.disconnect();
+  }, [loadingDoc, prefs.viewMode, totalPages, scheduleSaveLastPage]);
+
+  const flashHighlight = useCallback((paraId: string | null) => {
+    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+    setHighlightedParaId(paraId);
+    if (paraId) {
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedParaId((cur) => (cur === paraId ? null : cur));
+      }, 3600);
+    }
+  }, []);
+
+  const jumpToPage = useCallback(
+    (pageNum: number, fromScroll = false) => {
+      const clamped = Math.max(1, Math.min(totalPages, pageNum));
+      setCurrentPage(clamped);
+      scheduleSaveLastPage(clamped);
+      if (fromScroll) return;
+
+      flashHighlight(null);
+      ignoreObserverUntilRef.current = Date.now() + 650;
+      setPageJumpNonce((n) => n + 1);
+
+      if (prefs.viewMode !== 'pdf_sync') {
+        requestAnimationFrame(() => {
+          const container = scrollContainerRef.current;
+          const el = container?.querySelector<HTMLElement>(`#pf-page-${clamped}`);
+          if (container && el) {
+            const delta = el.getBoundingClientRect().top - container.getBoundingClientRect().top;
+            container.scrollTo({
+              top: Math.max(0, container.scrollTop + delta - 10),
+              behavior: 'smooth',
+            });
+          }
+        });
+      }
+    },
+    [totalPages, scheduleSaveLastPage, prefs.viewMode, flashHighlight]
+  );
+
+  const jumpToParagraph = useCallback(
+    (pageNum: number, paraId: string) => {
+      const clamped = Math.max(1, Math.min(totalPages, pageNum));
+      ignoreObserverUntilRef.current = Date.now() + 750;
+      setCurrentPage(clamped);
+      scheduleSaveLastPage(clamped);
+      flashHighlight(paraId);
+
+      if (window.innerWidth < 1024) {
+        setSidebarOpen(false);
+      }
+
+      if (prefs.viewMode === 'pdf_sync') {
+        setPageJumpNonce((n) => n + 1);
+        return;
+      }
+
+      const tryScroll = () => {
+        const container = scrollContainerRef.current;
+        if (!container) return false;
+        const target = container.querySelector<HTMLElement>(
+          `[data-paragraph-id="${CSS.escape(paraId)}"]`
+        );
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return true;
+        }
+        const pageEl = container.querySelector<HTMLElement>(`#pf-page-${clamped}`);
+        if (pageEl) {
+          const delta = pageEl.getBoundingClientRect().top - container.getBoundingClientRect().top;
+          container.scrollTo({
+            top: Math.max(0, container.scrollTop + delta - 10),
+            behavior: 'smooth',
+          });
+        }
+        return false;
+      };
+
+      requestAnimationFrame(() => {
+        if (!tryScroll()) {
+          window.setTimeout(tryScroll, 80);
+        }
+      });
+    },
+    [totalPages, scheduleSaveLastPage, prefs.viewMode, flashHighlight]
+  );
+
+  // Ctrl+F / Cmd+F opens in-paper search bar
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setSearchOpen(true);
+        setTimeout(() => searchInputRef.current?.focus(), 30);
+      } else if (e.key === 'Escape' && searchOpen) {
+        setSearchOpen(false);
+        setShowSearchDropdown(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [searchOpen]);
+
+  // Debounced server-side paper search
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!searchOpen || !q) {
+      setSearchResults([]);
+      setSearchTotal(0);
+      setSearchIdx(0);
+      setSearchLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setSearchLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await api.searchPaper(paper.id, q, searchScope);
+        if (cancelled) return;
+        setSearchResults(res.matches);
+        setSearchTotal(res.total);
+        setSearchIdx(0);
+        setShowSearchDropdown(true);
+      } catch {
+        if (!cancelled) {
+          setSearchResults([]);
+          setSearchTotal(0);
+        }
+      } finally {
+        if (!cancelled) setSearchLoading(false);
+      }
+    }, 260);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [paper.id, searchQuery, searchScope, searchOpen]);
+
+  const jumpToSearchMatch = useCallback(
+    (match: SearchMatch, idx: number) => {
+      setSearchIdx(idx);
+      setShowSearchDropdown(false);
+      if (match.paragraph_id) {
+        jumpToParagraph(match.page, match.paragraph_id);
+      } else {
+        jumpToPage(match.page);
+      }
+    },
+    [jumpToParagraph, jumpToPage]
+  );
+
+  const stepSearchMatch = (dir: 1 | -1) => {
+    if (searchResults.length === 0) return;
+    const nextIdx = (searchIdx + dir + searchResults.length) % searchResults.length;
+    jumpToSearchMatch(searchResults[nextIdx], nextIdx);
+  };
+
+  const toggleRawPreview = async (pg: number) => {
+    const willOpen = !openRawPages[pg];
+    setOpenRawPages((prev) => ({ ...prev, [pg]: willOpen }));
+    if (willOpen && rawPreviews[pg] === undefined) {
+      setLoadingRawPages((prev) => ({ ...prev, [pg]: true }));
+      try {
+        const detail = await api.getPageDetail(paper.id, pg);
+        setRawPreviews((prev) => ({ ...prev, [pg]: detail.raw_text || '' }));
+      } catch {
+        setRawPreviews((prev) => ({ ...prev, [pg]: '加载原始文本失败' }));
+      } finally {
+        setLoadingRawPages((prev) => ({ ...prev, [pg]: false }));
+      }
+    }
+  };
+
+  const handleStartBackgroundFullJob = async () => {
+    if (providers.length === 0) {
+      onOpenSettings('providers');
+      return;
+    }
+    const maxP = Math.max(1, paper.page_count || pagesSummary.length || 1);
+    const doneCount = pagesSummary.filter((s) => s.ai_processed > 0).length;
+    const remaining = Math.max(0, maxP - doneCount);
+
+    let skipExisting = true;
+    if (remaining === 0) {
+      if (!confirm(`本篇 ${maxP} 页均已完成 AI 拆分翻译。是否全部重新后台翻译一遍？`)) return;
+      skipExisting = false;
+    } else if (
+      !confirm(
+        `将在服务器后台自动拆分并 1:1 翻译剩余 ${remaining} 页（退出当前页面或关闭网页仍会继续，随时可手动终止）。确定开始？`
+      )
+    ) {
+      return;
+    }
+
+    setAiError('');
+    try {
+      const res = await api.startFullTranslateJob(paper.id, {
+        providerId: activeProviderId,
+        mode: 'split_and_translate',
+        skipExisting,
+        skipReferences: prefs.skipReferences,
+      });
+      setBgJob(res.job);
+      prevCompletedRef.current = res.job?.completed_pages || 0;
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleCancelBackgroundJob = async () => {
+    try {
+      const res = await api.cancelPaperJob(paper.id);
+      setBgJob(res.job);
+      void refreshSummariesAndParagraphs();
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const stopAi = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setAiRunning(false);
+    setAiStatusMsg('已停止');
+    void refreshSummariesAndParagraphs();
+  };
+
+  const replacePageParagraphsInState = useCallback((pageNum: number, nextPageParas: Paragraph[]) => {
+    setAllParagraphs((prev) => {
+      const others = prev.filter((p) => p.page !== pageNum);
+      return [...others, ...nextPageParas].sort((a, b) =>
+        a.page !== b.page ? a.page - b.page : a.idx - b.idx
+      );
+    });
+    setPagesSummary((prev) =>
+      prev.map((s) =>
+        s.page === pageNum
+          ? {
+              ...s,
+              ai_processed: 1,
+              paragraph_count: nextPageParas.length,
+              translated_count: nextPageParas.filter((p) => (p.translated_text || '').trim()).length,
+            }
+          : s
+      )
+    );
+  }, []);
+
+  const runAiOnSinglePage = async (
+    pageNum: number,
+    mode: 'split_and_translate' | 'split_only',
+    signal: AbortSignal
+  ): Promise<boolean> => {
+    const incoming: Paragraph[] = [];
+    let ok = true;
+    await streamSSE(
+      `/api/papers/${encodeURIComponent(paper.id)}/pages/${pageNum}/ai-split-translate`,
+      {
+        providerId: activeProviderId,
+        mode,
+        skipReferences: prefs.skipReferences,
+      },
+      (ev) => {
+        if (ev.type === 'status') {
+          setAiStatusMsg(`第 ${pageNum} 页：${ev.message || '处理中...'}`);
+        } else if (ev.type === 'paragraph' && ev.paragraph) {
+          incoming.push(ev.paragraph);
+          replacePageParagraphsInState(pageNum, [...incoming]);
+          setAiStatusMsg(`第 ${pageNum} 页：已生成 ${ev.paragraph.idx + 1} 段（1:1 对齐）`);
+        } else if (ev.type === 'error') {
+          ok = false;
+          setAiError(`第 ${pageNum} 页失败：${ev.error || '未知错误'}`);
+          void refreshSummariesAndParagraphs();
+        } else if (ev.type === 'done') {
+          setAiStatusMsg(`第 ${pageNum} 页完成（共 ${ev.count || 0} 段）`);
+        }
+      },
+      signal
+    );
+    await refreshSummariesAndParagraphs();
+    return ok;
+  };
+
+  const handleAiSplitPage = async (
+    mode: 'split_and_translate' | 'split_only',
+    targetPage?: number
+  ) => {
+    if (providers.length === 0) {
+      onOpenSettings('providers');
+      return;
+    }
+    const pg = targetPage ?? currentPageRef.current;
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setAiRunning(true);
+    setAiError('');
+    setAiStatusMsg(`准备处理第 ${pg} 页...`);
+
+    try {
+      await runAiOnSinglePage(pg, mode, ctrl.signal);
+    } catch (err) {
+      if (!ctrl.signal.aborted) {
+        setAiError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (abortRef.current === ctrl) {
+        abortRef.current = null;
+        setAiRunning(false);
+      }
+    }
+  };
+
+  const handleBatchPages = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (providers.length === 0) {
+      setShowBatchModal(false);
+      onOpenSettings('providers');
+      return;
+    }
+    const start = Math.max(1, Math.min(totalPages, batchStart));
+    const end = Math.max(start, Math.min(totalPages, batchEnd));
+    setShowBatchModal(false);
+
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setAiRunning(true);
+    setAiError('');
+
+    try {
+      for (let pg = start; pg <= end; pg++) {
+        if (ctrl.signal.aborted) break;
+        jumpToPage(pg);
+        setAiStatusMsg(`批量处理 ${pg} / ${end}...`);
+        const ok = await runAiOnSinglePage(pg, 'split_and_translate', ctrl.signal);
+        if (!ok) break;
+      }
+    } catch (err) {
+      if (!ctrl.signal.aborted) {
+        setAiError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (abortRef.current === ctrl) {
+        abortRef.current = null;
+        setAiRunning(false);
+      }
+    }
+  };
+
+  const handleTranslateOne = async (paragraphId: string, providerId?: string) => {
+    if (providers.length === 0) {
+      onOpenSettings('providers');
+      return;
+    }
+    setParaStates((prev) => ({ ...prev, [paragraphId]: { loading: true, text: '' } }));
+    let acc = '';
+    try {
+      await streamSSE(
+        '/api/translate/paragraph',
+        { paperId: paper.id, paragraphId, providerId: providerId || activeProviderId },
+        (ev) => {
+          if (ev.type === 'delta' && ev.delta) {
+            acc += ev.delta;
+            setParaStates((prev) => ({ ...prev, [paragraphId]: { loading: true, text: acc } }));
+          } else if (ev.type === 'done') {
+            const finalText = ev.text || acc;
+            setAllParagraphs((prev) =>
+              prev.map((p) =>
+                p.id === paragraphId
+                  ? {
+                      ...p,
+                      translated_text: finalText,
+                      model: ev.model || p.model,
+                      provider_id: ev.providerId || p.provider_id,
+                    }
+                  : p
+              )
+            );
+            setParaStates((prev) => {
+              const n = { ...prev };
+              delete n[paragraphId];
+              return n;
+            });
+          } else if (ev.type === 'error') {
+            setParaStates((prev) => ({
+              ...prev,
+              [paragraphId]: { loading: false, text: acc, error: ev.error || '翻译失败' },
+            }));
+          }
+        }
+      );
+    } catch (err) {
+      setParaStates((prev) => ({
+        ...prev,
+        [paragraphId]: {
+          loading: false,
+          text: acc,
+          error: err instanceof Error ? err.message : String(err),
+        },
+      }));
+    }
+  };
+
+  const handleUpdateParagraph = async (
+    paragraphId: string,
+    payload: Partial<{ note: string; is_bookmarked: boolean }>
+  ) => {
+    const updated = await api.updateParagraph(paper.id, paragraphId, payload);
+    setAllParagraphs((prev) => prev.map((p) => (p.id === paragraphId ? updated : p)));
+  };
+
+  const currentParas = paragraphsByPage.get(currentPage) || [];
+  const currentSummary = summaryMap.get(currentPage);
+  const isCurrentAiProcessed = Boolean(
+    (currentSummary && currentSummary.ai_processed > 0) || currentParas.length > 0
+  );
+
+  const activeSearchHighlight = searchOpen ? searchQuery.trim() : '';
+
+  const themeClass =
+    prefs.theme === 'sepia'
+      ? 'reader-theme-sepia'
+      : prefs.theme === 'dark'
+        ? 'reader-theme-dark'
+        : 'reader-theme-light';
+
+  return (
+    <div className={`${themeClass} flex h-full w-full flex-col bg-[var(--r-bg)] text-[var(--r-text)]`}>
+      {/* Top Header */}
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--r-border)] bg-[var(--r-paper)] px-3 py-2 safe-top">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              stopAi();
+              onBack();
+            }}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium hover:bg-black/5"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span className="hidden sm:inline">文献库</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSidebarOpen((v) => !v)}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition ${
+              sidebarOpen
+                ? 'bg-blue-50 text-blue-600'
+                : 'text-[var(--r-muted)] hover:bg-black/5 hover:text-[var(--r-text)]'
+            }`}
+            title="展开/收起 大纲·缩略图·批注"
+          >
+            <PanelLeft className="h-4 w-4" />
+            <span className="hidden md:inline">目录</span>
+          </button>
+
+          <div className="h-4 w-px bg-[var(--r-border)]" />
+          <h1 className="truncate text-xs font-semibold sm:text-sm">{paper.title}</h1>
+          <button
+            type="button"
+            onClick={async () => {
+              const u = await api.updatePaper(paper.id, { is_starred: !paper.is_starred });
+              setPaper(u);
+            }}
+            className="hidden shrink-0 rounded p-1 hover:bg-black/5 sm:inline-flex"
+          >
+            <Star
+              className={`h-4 w-4 ${
+                paper.is_starred ? 'fill-amber-400 text-amber-400' : 'text-[var(--r-muted)]'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {/* In-paper search trigger */}
+          <button
+            type="button"
+            onClick={() => {
+              setSearchOpen((prev) => {
+                const next = !prev;
+                if (next) setTimeout(() => searchInputRef.current?.focus(), 30);
+                return next;
+              });
+            }}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition ${
+              searchOpen
+                ? 'bg-amber-100 text-amber-800'
+                : 'text-[var(--r-muted)] hover:bg-black/5 hover:text-[var(--r-text)]'
+            }`}
+            title="检索本文内容或批注 (Ctrl+F)"
+          >
+            <Search className="h-4 w-4" />
+            <span className="hidden lg:inline">检索</span>
+          </button>
+
+          {/* View Mode Switcher */}
+          <div className="flex rounded-lg bg-black/[0.05] p-0.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => updatePrefs({ viewMode: 'split' })}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium ${
+                prefs.viewMode === 'split'
+                  ? 'bg-[var(--r-paper)] text-[var(--r-accent)] shadow-2xs'
+                  : 'text-[var(--r-muted)]'
+              }`}
+              title="1:1 左右分屏对照（无极滚动）"
+            >
+              <Columns2 className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">1:1 分屏</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => updatePrefs({ viewMode: 'flow' })}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium ${
+                prefs.viewMode === 'flow'
+                  ? 'bg-[var(--r-paper)] text-[var(--r-accent)] shadow-2xs'
+                  : 'text-[var(--r-muted)]'
+              }`}
+              title="上下沉浸流（无极滚动）"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">沉浸流</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => updatePrefs({ viewMode: 'pdf_sync' })}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium ${
+                prefs.viewMode === 'pdf_sync'
+                  ? 'bg-[var(--r-paper)] text-[var(--r-accent)] shadow-2xs'
+                  : 'text-[var(--r-muted)]'
+              }`}
+              title="原版高清 PDF + 同步译文"
+            >
+              <FileCode2 className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">原版 PDF</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onOpenSettings('glossary')}
+            className="hidden rounded-lg p-1.5 text-[var(--r-muted)] hover:bg-black/5 sm:inline-flex"
+            title="术语表与提示词"
+          >
+            <BookText className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void api.exportBilingualMarkdown(paper.id, paper.title)}
+            className="hidden rounded-lg p-1.5 text-[var(--r-muted)] hover:bg-black/5 sm:inline-flex"
+            title="导出双语 Markdown"
+          >
+            <Download className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenSettings('providers')}
+            className="rounded-lg p-1.5 text-[var(--r-muted)] hover:bg-black/5"
+            title="AI 接口设置"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* AI Manual Trigger + Page Navigation Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--r-border)] bg-[var(--r-paper)] px-3 py-2 text-xs">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={currentPage <= 1 || aiRunning}
+            onClick={() => jumpToPage(currentPage - 1)}
+            className="rounded-lg border border-[var(--r-border)] p-1 hover:bg-black/5 disabled:opacity-35"
+            title="跳转到上一页顶部"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <select
+            value={currentPage}
+            disabled={aiRunning}
+            onChange={(e) => jumpToPage(Number(e.target.value))}
+            className="rounded-lg border border-[var(--r-border)] bg-transparent px-2 py-1 text-xs font-medium outline-none"
+          >
+            {Array.from({ length: totalPages }, (_, i) => i + 1).map((pg) => {
+              const s = summaryMap.get(pg);
+              const done = s && s.ai_processed > 0;
+              return (
+                <option key={pg} value={pg} className="text-slate-900">
+                  第 {pg} / {totalPages} 页 {done ? '✓' : ''}
+                </option>
+              );
+            })}
+          </select>
+          <button
+            type="button"
+            disabled={currentPage >= totalPages || aiRunning}
+            onClick={() => jumpToPage(currentPage + 1)}
+            className="rounded-lg border border-[var(--r-border)] p-1 hover:bg-black/5 disabled:opacity-35"
+            title="跳转到下一页顶部"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {providers.length > 0 && (
+            <select
+              value={activeProviderId || ''}
+              onChange={(e) => setActiveProviderId(e.target.value)}
+              className="max-w-[140px] rounded-lg border border-[var(--r-border)] bg-transparent px-2 py-1 text-[11px] outline-none"
+            >
+              {providers.map((p) => (
+                <option key={p.id} value={p.id} className="text-slate-900">
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {aiRunning ? (
+            <button
+              type="button"
+              onClick={stopAi}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-medium text-white hover:bg-rose-700"
+            >
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <span className="max-w-[160px] truncate">{aiStatusMsg || 'AI 处理中...'}</span>
+              <Square className="h-2.5 w-2.5 fill-white" />
+            </button>
+          ) : bgJob?.status === 'running' ? (
+            <button
+              type="button"
+              onClick={() => void handleCancelBackgroundJob()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-medium text-white hover:bg-rose-700"
+            >
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <span>
+                终止后台任务 ({bgJob.completed_pages}/{bgJob.total_pages})
+              </span>
+              <Square className="h-2.5 w-2.5 fill-white" />
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleAiSplitPage('split_and_translate', currentPage)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-medium text-white hover:bg-blue-700"
+              >
+                {isCurrentAiProcessed ? (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                {isCurrentAiProcessed ? `重译第 ${currentPage} 页` : `AI 拆分第 ${currentPage} 页`}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleStartBackgroundFullJob()}
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-indigo-700"
+                title="在服务器后台自动拆分翻译整篇文献，退出页面或关闭网页仍会继续，可随时手动终止"
+              >
+                <PlayCircle className="h-3.5 w-3.5" />
+                后台整篇翻译
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleAiSplitPage('split_only', currentPage)}
+                className="hidden rounded-lg border border-[var(--r-border)] px-2.5 py-1.5 text-[11px] font-medium hover:border-[var(--r-accent)] hover:text-[var(--r-accent)] sm:inline-flex"
+              >
+                仅拆分原文
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBatchStart(currentPage);
+                  setBatchEnd(Math.min(totalPages, currentPage + 2));
+                  setShowBatchModal(true);
+                }}
+                className="hidden items-center gap-1 rounded-lg border border-[var(--r-border)] px-2.5 py-1.5 text-[11px] font-medium hover:border-[var(--r-accent)] hover:text-[var(--r-accent)] md:inline-flex"
+              >
+                <Layers className="h-3.5 w-3.5" />
+                选页
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Expandable In-paper Search Bar */}
+      {searchOpen && (
+        <div className="relative z-30 border-b border-[var(--r-border)] bg-[var(--r-paper)] px-3 py-2 text-xs shadow-xs">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-2">
+            <div className="relative flex min-w-[200px] flex-1 items-center">
+              <Search className="absolute left-2.5 h-3.5 w-3.5 text-[var(--r-muted)]" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onFocus={() => {
+                  if (searchResults.length > 0) setShowSearchDropdown(true);
+                }}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    stepSearchMatch(e.shiftKey ? -1 : 1);
+                  }
+                }}
+                placeholder="检索本文原文、译文、未拆分文本或批注..."
+                className="w-full rounded-lg border border-[var(--r-border)] bg-[var(--r-bg)] py-1.5 pl-8 pr-8 text-xs outline-none focus:border-blue-500"
+              />
+              {searchLoading ? (
+                <Loader2 className="absolute right-2.5 h-3.5 w-3.5 animate-spin text-blue-500" />
+              ) : searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSearchResults([]);
+                    setSearchTotal(0);
+                    setShowSearchDropdown(false);
+                  }}
+                  className="absolute right-2 text-[var(--r-muted)] hover:text-[var(--r-text)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+            </div>
+
+            <div className="flex items-center rounded-lg bg-black/[0.05] p-0.5 text-[11px]">
+              {(
+                [
+                  { id: 'all', label: '全部' },
+                  { id: 'text', label: '原文/译文' },
+                  { id: 'notes', label: '仅批注' },
+                ] as const
+              ).map((sc) => (
+                <button
+                  key={sc.id}
+                  type="button"
+                  onClick={() => setSearchScope(sc.id)}
+                  className={`rounded-md px-2 py-1 font-medium transition ${
+                    searchScope === sc.id
+                      ? 'bg-[var(--r-paper)] text-[var(--r-accent)] shadow-2xs'
+                      : 'text-[var(--r-muted)]'
+                  }`}
+                >
+                  {sc.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1">
+              <span className="min-w-[48px] text-center text-[11px] text-[var(--r-muted)]">
+                {searchQuery.trim()
+                  ? searchResults.length > 0
+                    ? `${searchIdx + 1} / ${searchTotal}`
+                    : searchLoading
+                      ? '...'
+                      : '0 结果'
+                  : ''}
+              </span>
+              <button
+                type="button"
+                disabled={searchResults.length === 0}
+                onClick={() => stepSearchMatch(-1)}
+                className="rounded border border-[var(--r-border)] p-1 hover:bg-black/5 disabled:opacity-35"
+                title="上一个匹配"
+              >
+                <ChevronUp className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={searchResults.length === 0}
+                onClick={() => stepSearchMatch(1)}
+                className="rounded border border-[var(--r-border)] p-1 hover:bg-black/5 disabled:opacity-35"
+                title="下一个匹配"
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+              {searchResults.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowSearchDropdown((v) => !v)}
+                  className="rounded border border-[var(--r-border)] px-2 py-1 text-[11px] hover:bg-black/5"
+                >
+                  {showSearchDropdown ? '收起列表' : '结果列表'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchOpen(false);
+                  setShowSearchDropdown(false);
+                }}
+                className="rounded p-1 text-[var(--r-muted)] hover:bg-black/5"
+                title="关闭检索"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {showSearchDropdown && searchResults.length > 0 && (
+            <div className="mx-auto mt-2 max-h-64 max-w-5xl overflow-y-auto rounded-xl border border-[var(--r-border)] bg-[var(--r-paper)] p-1.5 shadow-lg">
+              {searchResults.map((m, idx) => {
+                const badge = FIELD_BADGES[m.field];
+                const isActive = idx === searchIdx;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => jumpToSearchMatch(m, idx)}
+                    className={`flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition ${
+                      isActive ? 'bg-blue-50 text-slate-900' : 'hover:bg-black/[0.04]'
+                    }`}
+                  >
+                    <span className="mt-0.5 shrink-0 rounded bg-black/[0.07] px-1.5 py-0.5 font-mono text-[10px] text-[var(--r-muted)]">
+                      P{m.page}
+                    </span>
+                    <span
+                      className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${badge.cls}`}
+                    >
+                      {badge.label}
+                    </span>
+                    <span className="line-clamp-2 text-xs leading-relaxed text-[var(--r-text)]">
+                      {renderHighlightedText(m.snippet, searchQuery)}
+                    </span>
+                  </button>
+                );
+              })}
+              {searchTotal > searchResults.length && (
+                <div className="px-3 py-1.5 text-center text-[10px] text-[var(--r-muted)]">
+                  仅展示前 {searchResults.length} 条（共命中 {searchTotal} 条），请输入更具体的关键词缩小范围。
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Display Toolbar */}
+      <ReaderToolbar
+        prefs={prefs}
+        showStylePanel={showStylePanel}
+        onUpdatePrefs={updatePrefs}
+        onToggleStylePanel={() => setShowStylePanel((v) => !v)}
+        extraRight={
+          aiStatusMsg && !aiRunning ? (
+            <span className="text-[11px] text-[var(--r-muted)]">{aiStatusMsg}</span>
+          ) : null
+        }
+      />
+
+      {providers.length === 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+          <span className="inline-flex items-center gap-1.5">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+            尚未配置 AI 模型接口，请先添加一个接口后再点击拆分翻译。
+          </span>
+          <button
+            type="button"
+            onClick={() => onOpenSettings('providers')}
+            className="rounded-lg bg-amber-600 px-3 py-1 font-medium text-white"
+          >
+            立即配置
+          </button>
+        </div>
+      )}
+
+      {bgJob && bgJob.status === 'running' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-200 bg-indigo-50 px-4 py-2 text-xs text-indigo-900">
+          <span className="inline-flex items-center gap-2">
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-indigo-600" />
+            <span>
+              <strong>后台整篇翻译中</strong>：正在处理第 {bgJob.current_page} 页（已完成{' '}
+              {bgJob.completed_pages}/{bgJob.total_pages} 页
+              {bgJob.failed_pages > 0 ? `，失败 ${bgJob.failed_pages}` : ''}）· 退出页面或关闭网页仍会继续
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleCancelBackgroundJob()}
+            className="rounded-lg bg-rose-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-rose-700"
+          >
+            终止任务
+          </button>
+        </div>
+      )}
+
+      {bgJob &&
+        bgJob.status !== 'running' &&
+        bgJob.status !== 'completed' &&
+        bgJob.message &&
+        !aiRunning && (
+          <div className="flex items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-800">
+            <span>上次后台任务：{bgJob.message}</span>
+            <button
+              type="button"
+              onClick={() => setBgJob(null)}
+              className="rounded p-0.5 hover:bg-amber-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+      {aiError && (
+        <div className="flex items-center justify-between gap-2 border-b border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-700">
+          <span className="break-all">{aiError}</span>
+          <button
+            type="button"
+            onClick={() => setAiError('')}
+            className="rounded p-1 hover:bg-rose-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Main Workspace: Sidebar + Content */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <ReaderSidebar
+          open={sidebarOpen}
+          activeTab={sidebarTab}
+          paperId={paper.id}
+          totalPages={totalPages}
+          currentPage={currentPage}
+          hasPdf={Boolean(paper.has_pdf)}
+          pagesSummary={pagesSummary}
+          allParagraphs={allParagraphs}
+          onTabChange={setSidebarTab}
+          onClose={() => setSidebarOpen(false)}
+          onJumpToPage={(pg) => {
+            jumpToPage(pg);
+            if (window.innerWidth < 1024) setSidebarOpen(false);
+          }}
+          onJumpToParagraph={jumpToParagraph}
+        />
+
+        {prefs.viewMode === 'pdf_sync' ? (
+          <PdfSyncView
+            paperId={paper.id}
+            pageCount={totalPages}
+            currentPage={currentPage}
+            paragraphs={currentParas}
+            aiProcessed={isCurrentAiProcessed}
+            prefs={prefs}
+            providers={providers}
+            activeProviderId={activeProviderId}
+            paraStates={paraStates}
+            searchQuery={activeSearchHighlight}
+            highlightedParaId={highlightedParaId}
+            pageJumpNonce={pageJumpNonce}
+            onPageChange={(pg, fromScroll) => jumpToPage(pg, fromScroll)}
+            onTranslate={handleTranslateOne}
+            onUpdateParagraph={handleUpdateParagraph}
+            onTriggerAiPage={() => void handleAiSplitPage('split_and_translate', currentPage)}
+          />
+        ) : (
+          <div
+            ref={scrollContainerRef}
+            className="min-w-0 flex-1 overflow-y-auto px-3 py-5 sm:px-6 safe-bottom"
+          >
+            {loadingDoc ? (
+              <div className="flex h-64 items-center justify-center gap-2 text-sm text-[var(--r-muted)]">
+                <Loader2 className="h-5 w-5 animate-spin" />正在加载文献内容...
+              </div>
+            ) : (
+              <div className="space-y-8">
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map((pg) => {
+                  const summary = summaryMap.get(pg);
+                  const paras = paragraphsByPage.get(pg) || [];
+                  const processed = Boolean((summary && summary.ai_processed > 0) || paras.length > 0);
+                  const rawOpen = Boolean(openRawPages[pg]);
+                  const rawText = rawPreviews[pg];
+                  const rawLoading = Boolean(loadingRawPages[pg]);
+
+                  return (
+                    <section
+                      key={pg}
+                      id={`pf-page-${pg}`}
+                      data-page-section={pg}
+                      className="scroll-mt-3 space-y-3"
+                    >
+                      {/* Inline Page Divider Header */}
+                      <div
+                        className={`mx-auto flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--r-border)] bg-[var(--r-paper)]/90 px-3.5 py-2 text-xs shadow-2xs backdrop-blur-xs ${
+                          prefs.viewMode === 'split' ? 'max-w-6xl' : 'max-w-3xl'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="rounded-md bg-blue-600/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-600">
+                            第 {pg} / {totalPages} 页
+                          </span>
+                          {processed ? (
+                            <span className="text-[11px] text-emerald-600">
+                              ✓ 已拆分 {paras.length} 段
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-[var(--r-muted)]">尚未拆分翻译</span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={aiRunning}
+                            onClick={() => void handleAiSplitPage('split_and_translate', pg)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                          >
+                            {processed ? (
+                              <RefreshCw className="h-3 w-3" />
+                            ) : (
+                              <Sparkles className="h-3 w-3" />
+                            )}
+                            {processed ? '重译本页' : 'AI 拆分并翻译本页'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={aiRunning}
+                            onClick={() => void handleAiSplitPage('split_only', pg)}
+                            className="hidden rounded-lg border border-[var(--r-border)] px-2 py-1 text-[11px] font-medium hover:border-[var(--r-accent)] hover:text-[var(--r-accent)] disabled:opacity-50 sm:inline-flex"
+                          >
+                            仅拆分
+                          </button>
+                        </div>
+                      </div>
+
+                      {!processed && paras.length === 0 ? (
+                        <div
+                          className={`mx-auto space-y-3 rounded-2xl border border-dashed border-[var(--r-border)] bg-[var(--r-paper)] p-5 text-center ${
+                            prefs.viewMode === 'split' ? 'max-w-6xl' : 'max-w-3xl'
+                          }`}
+                        >
+                          <p className="text-xs leading-relaxed text-[var(--r-muted)]">
+                            第 {pg} 页尚未拆分与翻译（不会自动调用 AI 消耗 Token）。点击上方或下方按钮按双栏真实阅读顺序拆分并 1:1 翻译本页。
+                          </p>
+                          <div className="flex flex-wrap items-center justify-center gap-2">
+                            <button
+                              type="button"
+                              disabled={aiRunning}
+                              onClick={() => void handleAiSplitPage('split_and_translate', pg)}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                            >
+                              <Sparkles className="h-3.5 w-3.5" />
+                              AI 拆分并 1:1 翻译本页
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void toggleRawPreview(pg)}
+                              className="rounded-xl border border-[var(--r-border)] px-3.5 py-2 text-xs font-medium text-[var(--r-muted)] hover:border-[var(--r-accent)] hover:text-[var(--r-text)]"
+                            >
+                              {rawOpen ? '收起原始文本' : '查看 PDF 原始提取文本'}
+                            </button>
+                          </div>
+                          {rawOpen && (
+                            <div className="text-left">
+                              {rawLoading ? (
+                                <div className="flex items-center justify-center gap-1.5 py-3 text-xs text-[var(--r-muted)]">
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  加载中...
+                                </div>
+                              ) : (
+                                <pre className="max-h-60 overflow-y-auto rounded-xl border border-[var(--r-border)] bg-[var(--r-bg)] p-3 text-[11px] leading-relaxed whitespace-pre-wrap text-[var(--r-muted)]">
+                                  {renderHighlightedText(
+                                    rawText || summary?.raw_preview || '（本页无提取文本）',
+                                    activeSearchHighlight
+                                  )}
+                                </pre>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ) : prefs.viewMode === 'split' ? (
+                        <SplitAlignedView
+                          paperId={paper.id}
+                          paragraphs={paras}
+                          prefs={prefs}
+                          providers={providers}
+                          activeProviderId={activeProviderId}
+                          paraStates={paraStates}
+                          searchQuery={activeSearchHighlight}
+                          highlightedParaId={highlightedParaId}
+                          onTranslate={handleTranslateOne}
+                          onUpdateParagraph={handleUpdateParagraph}
+                        />
+                      ) : (
+                        <FlowBilingualView
+                          paperId={paper.id}
+                          paragraphs={paras}
+                          prefs={prefs}
+                          providers={providers}
+                          activeProviderId={activeProviderId}
+                          paraStates={paraStates}
+                          searchQuery={activeSearchHighlight}
+                          highlightedParaId={highlightedParaId}
+                          onTranslate={handleTranslateOne}
+                          onUpdateParagraph={handleUpdateParagraph}
+                        />
+                      )}
+                    </section>
+                  );
+                })}
+
+                <div className="py-6 text-center text-xs text-[var(--r-muted)]">
+                  — 已到达文献末尾（共 {totalPages} 页）—
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Batch Pages Modal */}
+      {showBatchModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleBatchPages}
+            className="w-full max-w-sm space-y-4 rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold">批量 AI 拆分并翻译多页</h3>
+              <button
+                type="button"
+                onClick={() => setShowBatchModal(false)}
+                className="rounded p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500">
+              将按顺序逐页流式调用 AI 拆分并 1:1 翻译，过程中随时可点击顶部红色按钮停止。
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs text-slate-600">起始页</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={totalPages}
+                  value={batchStart}
+                  onChange={(e) => setBatchStart(Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-600">
+                  结束页（共 {totalPages} 页）
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={totalPages}
+                  value={batchEnd}
+                  onChange={(e) => setBatchEnd(Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowBatchModal(false)}
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs text-slate-600"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700"
+              >
+                开始批量处理
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

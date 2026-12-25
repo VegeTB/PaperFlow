@@ -1,0 +1,18 @@
+{
+  "name": "PaperFlow — 沉浸式论文阅读器",
+  "short_name": "PaperFlow",
+  "description": "个人文献管理与沉浸式 AI 段落翻译阅读器，支持 Responses / Chat / Anthropic / Gemini 协议。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#2563eb",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
