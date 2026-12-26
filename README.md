@@ -8,6 +8,7 @@
 </p>
 
 <p align="center">
+  <a href="#-懒人快速部署包推荐人工部署">快速部署包</a> •
   <a href="#怎么选部署方式">部署方案对比</a> •
   <a href="#核心功能">核心功能</a> •
   <a href="#方案一仅在本机使用推荐单设备用户">本机一键启动</a> •
@@ -58,6 +59,26 @@
 - **后端**：Python 3.12 + FastAPI + SQLite（支持 `WAL` 与云盘安全 `DELETE` 模式）+ PyMuPDF + httpx
 - **前端**：React + TypeScript + Vite + Tailwind CSS v4 + PDF.js + Tiptap v3
 - **移动端**：推荐使用**浏览器直接安装 PWA**（电脑 Edge/Chrome 或平板 Safari/Chrome「添加到主屏幕」即可像原生 App 一样使用，免折腾安装包）；也保留 Capacitor 6 Android APK 构建能力。
+
+---
+
+## 📦 懒人快速部署包（推荐人工部署）
+
+如果你不想克隆代码或安装 Node.js，直接去 **[GitHub Releases](https://github.com/VegeTB/PaperFlow/releases/latest)** 下载预构建好的快速部署压缩包即可：
+
+- **Windows / macOS**：下载 `PaperFlow-v2.10.0-QuickDeploy.zip`
+- **Linux / NAS**：下载 `PaperFlow-v2.10.0-QuickDeploy.tar.gz`
+- **校验文件**：`SHA256SUMS.txt`（可选校验完整性）
+
+**使用方法（3 步搞定）：**
+1. 解压压缩包到任意目录（只需装好 [Python 3.10+](https://www.python.org/downloads/)；使用 Docker 部署则只需 Docker）。
+2. **Windows** 双击 **`PaperFlow-Deploy.bat`**；**macOS / Linux** 终端运行：
+   ```bash
+   chmod +x *.sh scripts/*.sh && ./paperflow-deploy.sh
+   ```
+3. 按中文交互向导输入编号 **`1 ~ 5`**（覆盖本机使用、云盘同步、家里电脑 + 内网穿透、Docker Compose、Ubuntu 服务器部署），向导会自动配置 `.env`、准备环境、启动服务并打印反代配置！
+
+> 为什么提供压缩包而不是未签名的 `.exe` 安装器？预构建压缩包**已内置完整前端（免装 Node.js）**、透明开源、跨 Windows / macOS / Linux 三平台通用，也不会触发未签名 `.exe` 的杀软误报。
 
 ---
 

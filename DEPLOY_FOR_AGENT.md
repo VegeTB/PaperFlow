@@ -36,6 +36,8 @@
 
 ## 2. 项目架构与关键路径
 
+> **预构建包提示**：如果用户是从 [GitHub Releases](https://github.com/VegeTB/PaperFlow/releases/latest) 下载的 `PaperFlow-*-QuickDeploy` 压缩包，里面**已经预构建了 `client/dist/`**，并且自带 `Dockerfile`（单阶段运行镜像）、`PaperFlow-Deploy.bat` 和 `paperflow-deploy.sh` —— 目标机器**无需安装 Node.js / npm**，可直接运行 `scripts/deploy_wizard.py`、`scripts/deploy-ubuntu.sh` 或 `docker compose up -d --build`。
+
 - `backend/`：FastAPI + SQLite + PyMuPDF + httpx（`requirements.txt` 仅有 6 个核心包，无重型编译依赖）
   - `backend/app/main.py`：后端 API 与前端 SPA 静态资源单进程托管入口
   - `backend/backup_db.py`：兼容 WAL 的 SQLite 在线热备份脚本（保留最近 10 份）

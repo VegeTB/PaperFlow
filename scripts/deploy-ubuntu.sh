@@ -5,14 +5,29 @@ set -euo pipefail
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 echo "=== PaperFlow 服务器部署目录: $APP_DIR ==="
 
+REBUILD_FRONTEND=0
+if [ "${1:-}" = "--rebuild-frontend" ]; then
+  REBUILD_FRONTEND=1
+fi
+
 # 1. 环境检查
-for cmd in python3 node npm; do
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    echo "[错误] 缺少依赖命令: $cmd"
-    echo "       Ubuntu/Debian 可先执行：sudo apt update && sudo apt install -y python3 python3-venv nodejs npm"
-    exit 1
-  fi
-done
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "[错误] 缺少依赖命令: python3"
+  echo "       Ubuntu/Debian 可先执行：sudo apt update && sudo apt install -y python3 python3-venv"
+  exit 1
+fi
+
+NEED_BUILD=0
+if [ "$REBUILD_FRONTEND" -eq 1 ] || [ ! -f "$APP_DIR/client/dist/index.html" ]; then
+  NEED_BUILD=1
+  for cmd in node npm; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+      echo "[错误] 缺少依赖命令: $cmd（未检测到预构建前端 client/dist）"
+      echo "       Ubuntu/Debian 可先执行：sudo apt update && sudo apt install -y nodejs npm"
+      exit 1
+    fi
+  done
+fi
 
 # 2. 创建后端虚拟环境并安装依赖
 if [ ! -x "$APP_DIR/backend/.venv/bin/python" ]; then
@@ -23,13 +38,17 @@ echo ">>> 安装后端依赖..."
 "$APP_DIR/backend/.venv/bin/python" -m pip install --upgrade pip >/dev/null
 "$APP_DIR/backend/.venv/bin/python" -m pip install -r "$APP_DIR/backend/requirements.txt"
 
-# 3. 构建前端产物
-echo ">>> 构建前端 SPA..."
-(
-  cd "$APP_DIR/client"
-  npm ci
-  npm run build
-)
+# 3. 仅在缺少产物或显式要求重建时构建前端
+if [ "$NEED_BUILD" -eq 1 ]; then
+  echo ">>> 构建前端 SPA..."
+  (
+    cd "$APP_DIR/client"
+    npm ci
+    npm run build
+  )
+else
+  echo ">>> 检测到预构建前端 client/dist，跳过 Node.js 构建。"
+fi
 
 # 4. 仅在 .env 不存在时从模板创建（绝不覆盖现有配置！）
 ENV_FILE="$APP_DIR/.env"

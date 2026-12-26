@@ -24,7 +24,7 @@ async def lifespan(_app: FastAPI):
     checkpoint_and_close()
 
 
-app = FastAPI(title="PaperFlow API", version="2.9.0", lifespan=lifespan)
+app = FastAPI(title="PaperFlow API", version="2.10.0", lifespan=lifespan)
 
 # Allow configured origins (CORS_ALLOWED_ORIGINS), local dev, and Capacitor Android WebView
 app.add_middleware(
@@ -41,7 +41,7 @@ app.add_middleware(
 def health():
     return {
         "ok": True,
-        "version": "2.9.0",
+        "version": "2.10.0",
         "authRequired": is_auth_enabled(),
         "time": datetime.now(timezone.utc).isoformat(),
     }
