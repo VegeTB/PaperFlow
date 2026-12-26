@@ -15,6 +15,7 @@ from ..auth import require_auth
 from ..config import NOTE_IMAGES_DIR, PDF_DIR, ensure_dirs
 from ..db import db_tx, get_connection
 from ..services.ai_splitter import extract_metadata_with_ai
+from ..services.mt_translators import AI_PROTOCOLS, is_mt_protocol
 from ..services.doi_importer import (
     auto_fetch_oa_pdf_for_paper,
     download_pdf_bytes,
@@ -979,15 +980,18 @@ async def ai_extract_metadata(paper_id: str, body: AiMetaBody):
     if not paper:
         raise HTTPException(status_code=404, detail="论文不存在")
 
-    prov = (
-        conn.execute("SELECT * FROM providers WHERE id = ?", (body.providerId,)).fetchone()
-        if body.providerId
-        else conn.execute(
-            "SELECT * FROM providers ORDER BY is_default DESC, created_at ASC LIMIT 1"
+    if body.providerId:
+        prov = conn.execute("SELECT * FROM providers WHERE id = ?", (body.providerId,)).fetchone()
+        if prov and is_mt_protocol(prov["protocol"]):
+            raise HTTPException(status_code=400, detail="AI 补全题录需要 AI 大模型接口，不支持传统翻译引擎")
+    else:
+        placeholders = ",".join("?" for _ in AI_PROTOCOLS)
+        prov = conn.execute(
+            f"SELECT * FROM providers WHERE protocol IN ({placeholders}) ORDER BY is_default DESC, created_at ASC LIMIT 1",
+            tuple(AI_PROTOCOLS),
         ).fetchone()
-    )
     if not prov:
-        raise HTTPException(status_code=400, detail="请先在设置中配置至少一个 AI 模型接口")
+        raise HTTPException(status_code=400, detail="请先在设置中配置至少一个 AI 大模型接口")
 
     pages = conn.execute(
         "SELECT raw_text FROM paper_pages WHERE paper_id = ? AND page <= 2 ORDER BY page ASC",

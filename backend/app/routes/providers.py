@@ -9,10 +9,17 @@ from pydantic import BaseModel
 from ..auth import require_auth
 from ..db import db_tx, get_connection
 from ..services.ai_protocols import test_provider_connection, to_public_provider
+from ..services.mt_translators import (
+    ALL_VALID_PROTOCOLS,
+    MT_DEFAULT_ENDPOINTS,
+    MT_DEFAULT_MODELS,
+    is_mt_protocol,
+    test_mt_connection,
+)
 
 router = APIRouter(prefix="/api/providers", tags=["providers"], dependencies=[Depends(require_auth)])
 
-VALID_PROTOCOLS = {"openai_responses", "openai_chat", "anthropic", "gemini"}
+VALID_PROTOCOLS = ALL_VALID_PROTOCOLS
 
 
 def _norm_headers(raw: Optional[str]) -> str:
@@ -55,8 +62,18 @@ def create_provider(body: ProviderBody):
     protocol = body.protocol.strip()
     base_url = body.base_url.strip()
     model = body.model.strip()
-    if not name or protocol not in VALID_PROTOCOLS or not base_url or not model:
-        raise HTTPException(status_code=400, detail="请填写名称、有效协议、Base URL 和模型 ID")
+    api_key = body.api_key.strip()
+    if protocol not in VALID_PROTOCOLS:
+        raise HTTPException(status_code=400, detail="无效的接口协议类型")
+    if is_mt_protocol(protocol):
+        base_url = base_url or MT_DEFAULT_ENDPOINTS.get(protocol, "")
+        model = model or MT_DEFAULT_MODELS.get(protocol, "")
+        if protocol in ("baidu_translate", "youdao_translate") and (not model or not api_key):
+            raise HTTPException(status_code=400, detail="请填写 APP ID 与密钥 Secret Key")
+        if protocol == "deepl_translate" and not api_key:
+            raise HTTPException(status_code=400, detail="请填写 DeepL Auth Key")
+    if not name or not base_url or not model:
+        raise HTTPException(status_code=400, detail="请填写名称、有效协议、Base URL 和模型/ID")
 
     conn = get_connection()
     cnt = conn.execute("SELECT COUNT(*) AS c FROM providers").fetchone()["c"]
@@ -102,7 +119,21 @@ async def test_draft(body: ProviderBody):
         existing = conn.execute("SELECT api_key FROM providers WHERE id = ?", (body.id,)).fetchone()
         if existing and existing["api_key"]:
             api_key = existing["api_key"]
-    if protocol not in VALID_PROTOCOLS or not base_url or not model:
+    if protocol not in VALID_PROTOCOLS:
+        return {"ok": False, "latencyMs": 0, "error": "请选择有效的协议类型"}
+    if is_mt_protocol(protocol):
+        base_url = base_url or MT_DEFAULT_ENDPOINTS.get(protocol, "")
+        model = model or MT_DEFAULT_MODELS.get(protocol, "")
+        return await test_mt_connection(
+            {
+                "protocol": protocol,
+                "base_url": base_url,
+                "api_key": api_key,
+                "model": model,
+                "headers_json": _norm_headers(body.headers_json),
+            }
+        )
+    if not base_url or not model:
         return {"ok": False, "latencyMs": 0, "error": "请填写有效的协议、Base URL 和模型 ID"}
     return await test_provider_connection(
         {
@@ -171,4 +202,7 @@ async def test_saved(provider_id: str):
     row = conn.execute("SELECT * FROM providers WHERE id = ?", (provider_id,)).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="模型配置不存在")
-    return await test_provider_connection(dict(row))
+    cfg = dict(row)
+    if is_mt_protocol(cfg["protocol"]):
+        return await test_mt_connection(cfg)
+    return await test_provider_connection(cfg)

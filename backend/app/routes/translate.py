@@ -20,6 +20,12 @@ from ..services.ai_splitter import (
     join_cross_page_text,
 )
 from ..services.job_manager import job_manager
+from ..services.mt_translators import (
+    AI_PROTOCOLS,
+    is_mt_protocol,
+    split_blocks_into_paragraphs,
+    translate_with_mt,
+)
 from ..services.pdf_extractor import (
     extract_boundary_snippet,
     format_blocks_for_ai,
@@ -37,15 +43,28 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _resolve_provider(provider_id: Optional[str]) -> Optional[Dict[str, Any]]:
+def _resolve_provider(provider_id: Optional[str], require_ai: bool = False) -> Optional[Dict[str, Any]]:
     conn = get_connection()
     if provider_id and provider_id.strip():
         row = conn.execute("SELECT * FROM providers WHERE id = ?", (provider_id.strip(),)).fetchone()
         if row:
-            return dict(row)
-    row = conn.execute(
-        "SELECT * FROM providers ORDER BY is_default DESC, created_at ASC LIMIT 1"
-    ).fetchone()
+            cfg = dict(row)
+            if require_ai and is_mt_protocol(cfg["protocol"]):
+                raise HTTPException(
+                    status_code=400,
+                    detail="此功能需要 AI 大模型接口，当前选择的是非 AI 传统翻译引擎",
+                )
+            return cfg
+    if require_ai:
+        placeholders = ",".join("?" for _ in AI_PROTOCOLS)
+        row = conn.execute(
+            f"SELECT * FROM providers WHERE protocol IN ({placeholders}) ORDER BY is_default DESC, created_at ASC LIMIT 1",
+            tuple(AI_PROTOCOLS),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT * FROM providers ORDER BY is_default DESC, created_at ASC LIMIT 1"
+        ).fetchone()
     return dict(row) if row else None
 
 
@@ -113,10 +132,19 @@ async def ai_split_translate_page(
     )
 
     async def event_gen():
+        use_mt = is_mt_protocol(provider["protocol"])
         yield _sse(
             {
                 "type": "status",
-                "message": "正在由 AI 智能拆分并翻译本页..." if mode == "split_and_translate" else "正在由 AI 智能拆分本页段落...",
+                "message": (
+                    f"正在按版面拆分并使用 {provider['name']} 翻译本页..."
+                    if use_mt and mode == "split_and_translate"
+                    else f"正在按版面拆分本页段落..."
+                    if use_mt
+                    else "正在由 AI 智能拆分并翻译本页..."
+                    if mode == "split_and_translate"
+                    else "正在由 AI 智能拆分本页段落..."
+                ),
                 "providerName": provider["name"],
                 "model": provider["model"],
             }
@@ -140,12 +168,81 @@ async def ai_split_translate_page(
         raw_acc = ""
 
         try:
-            async for delta in stream_completion(provider_cfg, system_prompt, user_prompt):
-                if await request.is_disconnected():
+            if use_mt:
+                mt_items = split_blocks_into_paragraphs(
+                    blocks,
+                    pg["raw_text"] or "",
+                    skip_references=body.skipReferences,
+                )
+                target_lang = settings.get("target_lang", "zh-CN")
+                for item in mt_items:
+                    if await request.is_disconnected():
+                        return
+                    translated = ""
+                    if mode == "split_and_translate" and not (
+                        body.skipReferences and item["kind"] == "reference"
+                    ):
+                        translated = await translate_with_mt(
+                            provider,
+                            item["source"],
+                            target_lang=target_lang,
+                            glossary_items=glossary,
+                        )
+                    th = hash_text(item["source"])
+                    pres = preserved.get(th, {"note": "", "is_bookmarked": 0})
+                    now = _now()
+                    rec = {
+                        "id": str(uuid.uuid4()),
+                        "paper_id": paper_id,
+                        "page": page_num,
+                        "idx": len(emitted),
+                        "kind": item["kind"],
+                        "source_text": item["source"],
+                        "translated_text": translated,
+                        "text_hash": th,
+                        "provider_id": provider["id"],
+                        "model": provider["model"],
+                        "note": pres["note"],
+                        "is_bookmarked": pres["is_bookmarked"],
+                        "created_at": now,
+                        "updated_at": now,
+                    }
+                    emitted.append(rec)
+                    yield _sse({"type": "paragraph", "paragraph": rec})
+                if not emitted:
+                    yield _sse({"type": "error", "error": "本页未提取到可翻译的文本段落。"})
                     return
-                raw_acc += delta
-                items = extractor.feed(delta)
-                for item in items:
+            else:
+                async for delta in stream_completion(provider_cfg, system_prompt, user_prompt):
+                    if await request.is_disconnected():
+                        return
+                    raw_acc += delta
+                    items = extractor.feed(delta)
+                    for item in items:
+                        th = hash_text(item["source"])
+                        pres = preserved.get(th, {"note": "", "is_bookmarked": 0})
+                        now = _now()
+                        rec = {
+                            "id": str(uuid.uuid4()),
+                            "paper_id": paper_id,
+                            "page": page_num,
+                            "idx": len(emitted),
+                            "kind": item["kind"],
+                            "source_text": item["source"],
+                            "translated_text": item["translation"] if mode == "split_and_translate" else "",
+                            "text_hash": th,
+                            "provider_id": provider["id"],
+                            "model": provider["model"],
+                            "note": pres["note"],
+                            "is_bookmarked": pres["is_bookmarked"],
+                            "created_at": now,
+                            "updated_at": now,
+                        }
+                        emitted.append(rec)
+                        yield _sse({"type": "paragraph", "paragraph": rec})
+
+                # Flush any trailing complete object once
+                for item in extractor.feed("\n"):
                     th = hash_text(item["source"])
                     pres = preserved.get(th, {"note": "", "is_bookmarked": 0})
                     now = _now()
@@ -168,43 +265,19 @@ async def ai_split_translate_page(
                     emitted.append(rec)
                     yield _sse({"type": "paragraph", "paragraph": rec})
 
-            # Flush any trailing complete object once
-            for item in extractor.feed("\n"):
-                th = hash_text(item["source"])
-                pres = preserved.get(th, {"note": "", "is_bookmarked": 0})
-                now = _now()
-                rec = {
-                    "id": str(uuid.uuid4()),
-                    "paper_id": paper_id,
-                    "page": page_num,
-                    "idx": len(emitted),
-                    "kind": item["kind"],
-                    "source_text": item["source"],
-                    "translated_text": item["translation"] if mode == "split_and_translate" else "",
-                    "text_hash": th,
-                    "provider_id": provider["id"],
-                    "model": provider["model"],
-                    "note": pres["note"],
-                    "is_bookmarked": pres["is_bookmarked"],
-                    "created_at": now,
-                    "updated_at": now,
-                }
-                emitted.append(rec)
-                yield _sse({"type": "paragraph", "paragraph": rec})
+                if extractor.has_unclosed_object():
+                    yield _sse({"type": "error", "error": "AI 输出末尾被截断，已保留原有页面内容。请提高模型输出上限后重试。"})
+                    return
 
-            if extractor.has_unclosed_object():
-                yield _sse({"type": "error", "error": "AI 输出末尾被截断，已保留原有页面内容。请提高模型输出上限后重试。"})
-                return
-
-            if not emitted:
-                snippet = raw_acc.strip().replace("\n", " ")[:220]
-                yield _sse(
-                    {
-                        "type": "error",
-                        "error": f"AI 未返回有效的 JSON Lines 段落，请尝试换用指令遵循更强的模型。片段: {snippet}",
-                    }
-                )
-                return
+                if not emitted:
+                    snippet = raw_acc.strip().replace("\n", " ")[:220]
+                    yield _sse(
+                        {
+                            "type": "error",
+                            "error": f"AI 未返回有效的 JSON Lines 段落，请尝试换用指令遵循更强的模型。片段: {snippet}",
+                        }
+                    )
+                    return
 
             now = _now()
             with db_tx() as wconn:
@@ -288,7 +361,7 @@ async def translate_single_paragraph(body: SingleTranslateBody):
 
     provider = _resolve_provider(body.providerId)
     if not provider:
-        raise HTTPException(status_code=400, detail="请先配置 AI 模型接口")
+        raise HTTPException(status_code=400, detail="请先配置翻译或 AI 模型接口")
 
     prev_text = ""
     prev_translated = ""
@@ -372,9 +445,20 @@ async def translate_single_paragraph(body: SingleTranslateBody):
     async def event_gen():
         full = ""
         try:
-            async for delta in stream_completion(provider, system_prompt, user_prompt):
-                full += delta
-                yield _sse({"type": "delta", "delta": delta})
+            if is_mt_protocol(provider["protocol"]):
+                translated = await translate_with_mt(
+                    provider,
+                    para["source_text"],
+                    target_lang=settings.get("target_lang", "zh-CN"),
+                    glossary_items=glossary,
+                )
+                full = translated
+                if translated:
+                    yield _sse({"type": "delta", "delta": translated})
+            else:
+                async for delta in stream_completion(provider, system_prompt, user_prompt):
+                    full += delta
+                    yield _sse({"type": "delta", "delta": delta})
             trimmed = full.strip()
             if trimmed:
                 with db_tx() as wconn:
@@ -414,9 +498,9 @@ async def explain_paragraph(body: SingleTranslateBody):
     ).fetchone()
     if not para:
         raise HTTPException(status_code=404, detail="段落不存在")
-    provider = _resolve_provider(body.providerId)
+    provider = _resolve_provider(body.providerId, require_ai=True)
     if not provider:
-        raise HTTPException(status_code=400, detail="请先配置 AI 模型接口")
+        raise HTTPException(status_code=400, detail="请先配置至少一个 AI 大模型接口")
 
     system_prompt, user_prompt = build_explain_prompt(
         source_text=para["source_text"],
@@ -618,7 +702,18 @@ async def merge_cross_page_paragraphs(paper_id: str, body: MergeCrossPageBody):
                 glossary_items=glossary,
             )
             try:
-                translated = (await complete_once(provider, system_prompt, user_prompt, timeout_sec=60.0)).strip()
+                if is_mt_protocol(provider["protocol"]):
+                    translated = (
+                        await translate_with_mt(
+                            provider,
+                            merged_source,
+                            target_lang=settings.get("target_lang", "zh-CN"),
+                            glossary_items=glossary,
+                            timeout_sec=45.0,
+                        )
+                    ).strip()
+                else:
+                    translated = (await complete_once(provider, system_prompt, user_prompt, timeout_sec=60.0)).strip()
                 if translated:
                     merged_trans = translated
                     provider_id = provider["id"]

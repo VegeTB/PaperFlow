@@ -23,11 +23,12 @@ import {
   X,
 } from 'lucide-react';
 import { api, streamSSE } from '../api/client';
-import type {
-  CopilotQuoteData,
-  CopilotSessionSummary,
-  CopilotStoredMessage,
-  Provider,
+import {
+  isMtProtocol,
+  type CopilotQuoteData,
+  type CopilotSessionSummary,
+  type CopilotStoredMessage,
+  type Provider,
 } from '../types';
 import { CopilotMarkdown } from './CopilotMarkdown';
 
@@ -233,15 +234,20 @@ export function CopilotDialog({
     [upsertSessionSummary]
   );
 
+  const aiProviders = useMemo(
+    () => providers.filter((p) => !p.protocol || !isMtProtocol(p.protocol)),
+    [providers]
+  );
+
   const applyLoadedProvider = useCallback(
     (savedProviderId: string | undefined) => {
       if (!savedProviderId) return;
-      if (providers.some((p) => p.id === savedProviderId)) {
+      if (aiProviders.some((p) => p.id === savedProviderId)) {
         setProviderId(savedProviderId);
         lastModelIdRef.current = savedProviderId;
       }
     },
-    [providers]
+    [aiProviders]
   );
 
   // Initial load from server SQLite (with one-time legacy sessionStorage migration)
@@ -337,9 +343,9 @@ export function CopilotDialog({
   }, [messages, awaitingFirstToken, open]);
 
   const activeProvider = useMemo(() => {
-    if (providerId) return providers.find((p) => p.id === providerId) || providers[0];
-    return providers.find((p) => p.is_default) || providers[0];
-  }, [providers, providerId]);
+    if (providerId) return aiProviders.find((p) => p.id === providerId) || aiProviders[0];
+    return aiProviders.find((p) => p.is_default) || aiProviders[0];
+  }, [aiProviders, providerId]);
 
   const handleModelChange = (nextId: string) => {
     const prevId = lastModelIdRef.current || activeProvider?.id || '';
@@ -352,7 +358,7 @@ export function CopilotDialog({
     }
     if (messages.length > 0 && prevId !== nextId) {
       const target =
-        providers.find((p) => p.id === nextId) || providers.find((p) => p.is_default) || providers[0];
+        aiProviders.find((p) => p.id === nextId) || aiProviders.find((p) => p.is_default) || aiProviders[0];
       setSwitchedModelHint(
         `已切换至 ${target?.name || '默认模型'}，已保留全部 ${messages.length} 条会话上下文`
       );
@@ -552,7 +558,7 @@ export function CopilotDialog({
 
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (!draft.trim() || controllerRef.current || !providers.length) return;
+    if (!draft.trim() || controllerRef.current || !aiProviders.length) return;
     if (hasPaper && paperMode === 'page_range' && rangeCount === 0) {
       setError('请输入有效的页码范围（例如 1-3 或 1, 3, 5-6）');
       return;
@@ -744,8 +750,8 @@ export function CopilotDialog({
           onChange={(e) => handleModelChange(e.target.value)}
           className="max-w-[126px] rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[11px] text-slate-700 outline-none focus:border-teal-500"
         >
-          <option value="">默认模型</option>
-          {providers.map((p) => (
+          <option value="">默认 AI 模型</option>
+          {aiProviders.map((p) => (
             <option value={p.id} key={p.id}>
               {p.name}
             </option>
@@ -1195,13 +1201,13 @@ export function CopilotDialog({
           {error}
         </p>
       )}
-      {!providers.length && (
+      {!aiProviders.length && (
         <button
           type="button"
           onClick={onSettings}
           className="shrink-0 border-t border-amber-100 bg-amber-50 px-3 py-2 text-left text-xs font-medium text-teal-700 hover:bg-amber-100/70"
         >
-          尚未配置 AI 模型，点击前往设置 →
+          尚未配置 AI 大模型接口（传统翻译引擎不支持对话），点击前往设置 →
         </button>
       )}
 
@@ -1251,7 +1257,7 @@ export function CopilotDialog({
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
-                if (!busy && draft.trim() && providers.length) {
+                if (!busy && draft.trim() && aiProviders.length) {
                   void send(e as unknown as FormEvent);
                 }
               }
@@ -1273,7 +1279,7 @@ export function CopilotDialog({
               type="submit"
               title="发送"
               aria-label="发送"
-              disabled={!draft.trim() || !providers.length}
+              disabled={!draft.trim() || !aiProviders.length}
               className="shrink-0 rounded-lg bg-teal-600 p-2.5 text-white transition hover:bg-teal-700 disabled:opacity-40"
             >
               <Send size={15} />

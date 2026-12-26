@@ -43,8 +43,10 @@
   文献库左右栏、目录侧栏、1:1 双栏比例、三栏/上下分屏布局与 Copilot 宽度均支持拖拽调节、双击复位和布局预设。
 - **多格式参考文献整理与导出**
   内置 `GB/T 7714-2015（顺序编码 / 著者-出版年）`、`IEEE`、`APA 7th`、`Nature`、`Science`、`MLA 9th`、`Chicago`、`Vancouver` 共 9 种常用学术引用格式。支持多选文献调整顺序并实时重编号、复制合并文中引用（如 `[1-3]` 或 `(Author, Year)`）、**带斜体与悬挂缩进的富文本一键粘贴进 Word / WPS**，以及导出 `.docx`、`.bib`（BibTeX）与 `.ris` 文件。
-- **专业学术文献库管理 &amp; 多协议 AI 网关**
-  支持 PDF 上传、`.ris` 批量导入（兼容 UTF-8 / GB18030）、DOI / arXiv 导入、文件夹分类、标签、阅读状态、合法开放获取（OA）PDF 自动下载；兼容 `OpenAI Responses`、`OpenAI Chat`、`Anthropic`、`Gemini` 及中转站。
+- **专业学术文献库管理 &amp; AI / 非 AI 双轨翻译引擎**
+  - 支持 PDF 上传、`.ris` 批量导入（兼容 UTF-8 / GB18030）、DOI / arXiv 导入、文件夹分类、标签、阅读状态、合法开放获取（OA）PDF 自动下载。
+  - **AI 大模型接口**：兼容 `OpenAI Responses`、`OpenAI Chat`、`Anthropic`、`Gemini` 及中转站（同时驱动 Copilot 对话与深度解析）。
+  - **7 种非 AI 传统翻译引擎（省 Token / 可免费直连）**：内置 `Google 翻译（免密钥）`、`Bing 微软翻译（免密钥 / 可填 Azure Key）`、`MyMemory（免密钥开源记忆库）`、`DeepL Free`、`百度翻译开放平台`、`有道智云翻译` 与 `LibreTranslate（开源可自建）`，配合版面分栏规则实现零 AI 成本 1:1 拆分翻译。
 
 <p align="center">
   <img src="docs/images/reader-showcase.svg" alt="PaperFlow Reader Preview" width="100%" />
@@ -66,8 +68,8 @@
 
 如果你不想克隆代码或安装 Node.js，直接去 **[GitHub Releases](https://github.com/VegeTB/PaperFlow/releases/latest)** 下载预构建好的快速部署压缩包即可：
 
-- **Windows / macOS**：下载 `PaperFlow-v2.10.0-QuickDeploy.zip`
-- **Linux / NAS**：下载 `PaperFlow-v2.10.0-QuickDeploy.tar.gz`
+- **Windows / macOS**：下载 `PaperFlow-v2.11.0-QuickDeploy.zip`
+- **Linux / NAS**：下载 `PaperFlow-v2.11.0-QuickDeploy.tar.gz`
 - **校验文件**：`SHA256SUMS.txt`（可选校验完整性）
 
 **使用方法（3 步搞定）：**
@@ -251,3 +253,9 @@ cd android
 - 请勿将 `.env`、`client/.env.local`、`data/`、`backups/`、数据库文件或 API Key 提交到 Git（已在 `.gitignore` 中排除）。
 - 服务端已内置 SSRF 公网 URL 校验、登录失败限流、笔记图片魔数校验与防路径穿越，以及数据库热备份脚本。
 - 自动下载 PDF 功能仅查询 arXiv、OpenAlex、Unpaywall、Semantic Scholar 与 Crossref 的合法开放获取（OA）来源，付费墙文献请通过机构权限下载后手动挂接。
+
+---
+
+## 开发说明与致谢
+
+本项目由 **Codex** 与 **Antigravity** 辅助开发。

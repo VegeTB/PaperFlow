@@ -11,6 +11,11 @@ from .ai_splitter import (
     build_page_split_translate_prompt,
     get_adjacent_page_context,
 )
+from .mt_translators import (
+    is_mt_protocol,
+    split_blocks_into_paragraphs,
+    translate_with_mt,
+)
 from .pdf_extractor import format_blocks_for_ai, hash_text
 
 
@@ -128,22 +133,66 @@ async def process_single_page_background(
     if cancel_event.is_set():
         raise asyncio.CancelledError()
 
-    async for delta in stream_completion(provider_cfg, system_prompt, user_prompt):
+    if is_mt_protocol(provider["protocol"]):
+        mt_items = split_blocks_into_paragraphs(
+            blocks,
+            pg["raw_text"] or "",
+            skip_references=skip_references,
+        )
+        target_lang = settings.get("target_lang", "zh-CN")
+        for item in mt_items:
+            if cancel_event.is_set():
+                raise asyncio.CancelledError()
+            translated = ""
+            if actual_mode == "split_and_translate" and not (
+                skip_references and item["kind"] == "reference"
+            ):
+                translated = await translate_with_mt(
+                    provider,
+                    item["source"],
+                    target_lang=target_lang,
+                    glossary_items=glossary,
+                )
+            th = hash_text(item["source"])
+            pres = preserved.get(th, {"note": "", "is_bookmarked": 0})
+            now = _now()
+            emitted.append(
+                {
+                    "id": str(uuid.uuid4()),
+                    "paper_id": paper_id,
+                    "page": page_num,
+                    "idx": len(emitted),
+                    "kind": item["kind"],
+                    "source_text": item["source"],
+                    "translated_text": translated,
+                    "text_hash": th,
+                    "provider_id": provider["id"],
+                    "model": provider["model"],
+                    "note": pres["note"],
+                    "is_bookmarked": pres["is_bookmarked"],
+                    "created_at": now,
+                    "updated_at": now,
+                }
+            )
+        if not emitted:
+            raise RuntimeError(f"第 {page_num} 页未提取到可翻译的文本段落")
+    else:
+        async for delta in stream_completion(provider_cfg, system_prompt, user_prompt):
+            if cancel_event.is_set():
+                raise asyncio.CancelledError()
+            raw_acc += delta
+            _append_items(extractor.feed(delta))
+
         if cancel_event.is_set():
             raise asyncio.CancelledError()
-        raw_acc += delta
-        _append_items(extractor.feed(delta))
 
-    if cancel_event.is_set():
-        raise asyncio.CancelledError()
+        _append_items(extractor.feed("\n"))
 
-    _append_items(extractor.feed("\n"))
-
-    if extractor.has_unclosed_object():
-        raise RuntimeError(f"第 {page_num} 页 AI 输出末尾被截断，已保留原有页面内容")
-    if not emitted:
-        snippet = raw_acc.strip().replace("\n", " ")[:180]
-        raise RuntimeError(f"第 {page_num} 页 AI 未返回有效 JSON Lines 段落: {snippet}")
+        if extractor.has_unclosed_object():
+            raise RuntimeError(f"第 {page_num} 页 AI 输出末尾被截断，已保留原有页面内容")
+        if not emitted:
+            snippet = raw_acc.strip().replace("\n", " ")[:180]
+            raise RuntimeError(f"第 {page_num} 页 AI 未返回有效 JSON Lines 段落: {snippet}")
 
     now = _now()
     with db_tx() as wconn:

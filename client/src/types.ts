@@ -1,4 +1,27 @@
-export type ProtocolType = 'openai_responses' | 'openai_chat' | 'anthropic' | 'gemini';
+export type AiProtocolType = 'openai_responses' | 'openai_chat' | 'anthropic' | 'gemini';
+export type MtProtocolType =
+  | 'google_translate'
+  | 'bing_translate'
+  | 'baidu_translate'
+  | 'youdao_translate'
+  | 'mymemory_translate'
+  | 'deepl_translate'
+  | 'libre_translate';
+export type ProtocolType = AiProtocolType | MtProtocolType;
+
+export const MT_PROTOCOLS: ReadonlySet<ProtocolType> = new Set<ProtocolType>([
+  'google_translate',
+  'bing_translate',
+  'baidu_translate',
+  'youdao_translate',
+  'mymemory_translate',
+  'deepl_translate',
+  'libre_translate',
+]);
+
+export function isMtProtocol(protocol: ProtocolType): boolean {
+  return MT_PROTOCOLS.has(protocol);
+}
 
 export type ParagraphKind =
   | 'title'

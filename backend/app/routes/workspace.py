@@ -16,6 +16,7 @@ from ..config import NOTE_IMAGES_DIR, ensure_dirs
 from ..db import db_tx, get_connection
 from ..services.ai_protocols import stream_chat_completion
 from ..services.docx_exporter import build_bibliography_docx, build_study_note_docx
+from ..services.mt_translators import AI_PROTOCOLS, is_mt_protocol
 
 router = APIRouter(prefix="/api", tags=["workspace"], dependencies=[Depends(require_auth)])
 
@@ -594,13 +595,18 @@ async def copilot_chat(body: CopilotBody, request: Request):
     if sum(len(m.content) for m in body.messages) > 60_000:
         raise HTTPException(413, "对话上下文过长，请清空部分历史后再试")
     conn = get_connection()
-    provider = (
-        conn.execute("SELECT * FROM providers WHERE id=?", (body.providerId,)).fetchone()
-        if body.providerId
-        else conn.execute("SELECT * FROM providers ORDER BY is_default DESC, created_at LIMIT 1").fetchone()
-    )
+    if body.providerId:
+        provider = conn.execute("SELECT * FROM providers WHERE id=?", (body.providerId,)).fetchone()
+        if provider and is_mt_protocol(provider["protocol"]):
+            raise HTTPException(400, "Copilot 对话仅支持 AI 大模型接口，请切换到 AI 模型")
+    else:
+        placeholders = ",".join("?" for _ in AI_PROTOCOLS)
+        provider = conn.execute(
+            f"SELECT * FROM providers WHERE protocol IN ({placeholders}) ORDER BY is_default DESC, created_at LIMIT 1",
+            tuple(AI_PROTOCOLS),
+        ).fetchone()
     if not provider:
-        raise HTTPException(400, "请先配置或选择 AI 模型")
+        raise HTTPException(400, "请先配置或选择 AI 大模型接口")
 
     context_text = _build_copilot_context(body)
     base_system = (

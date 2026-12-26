@@ -11,7 +11,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { api } from '../../api/client';
-import type { ProtocolType, Provider } from '../../types';
+import { isMtProtocol, type ProtocolType, type Provider } from '../../types';
 
 interface ProviderManagerProps {
   providers: Provider[];
@@ -23,6 +23,13 @@ const PROTOCOL_LABELS: Record<ProtocolType, string> = {
   openai_chat: 'OpenAI Chat 兼容',
   anthropic: 'Anthropic Messages',
   gemini: 'Google Gemini',
+  google_translate: 'Google 翻译',
+  bing_translate: 'Bing 微软翻译',
+  baidu_translate: '百度翻译 API',
+  youdao_translate: '有道智云翻译',
+  mymemory_translate: 'MyMemory 翻译',
+  deepl_translate: 'DeepL 翻译',
+  libre_translate: 'LibreTranslate',
 };
 
 interface Template {
@@ -33,7 +40,7 @@ interface Template {
   hint: string;
 }
 
-const TEMPLATES: Template[] = [
+const AI_TEMPLATES: Template[] = [
   {
     label: 'OpenAI Responses',
     protocol: 'openai_responses',
@@ -63,6 +70,60 @@ const TEMPLATES: Template[] = [
     hint: '原生 streamGenerateContent?alt=sse',
   },
 ];
+
+const MT_TEMPLATES: Template[] = [
+  {
+    label: 'Google 翻译（免密钥）',
+    protocol: 'google_translate',
+    base_url: 'https://translate.googleapis.com/translate_a/single',
+    model: 'google-free',
+    hint: '免 API Key，权威稳定，需服务器可访问 Google',
+  },
+  {
+    label: 'Bing 微软翻译（免密钥）',
+    protocol: 'bing_translate',
+    base_url: 'https://api-edge.cognitive.microsofttranslator.com',
+    model: 'bing-edge-free',
+    hint: '默认免密钥直连 Edge 通道；填入 Key 自动切 Azure 官方',
+  },
+  {
+    label: 'MyMemory 翻译（免密钥）',
+    protocol: 'mymemory_translate',
+    base_url: 'https://api.mymemory.translated.net/get',
+    model: 'mymemory-free',
+    hint: '开源翻译记忆库，免 Key 每日 5000 字（填邮箱提升至 5 万）',
+  },
+  {
+    label: 'DeepL Free（高质量）',
+    protocol: 'deepl_translate',
+    base_url: 'https://api-free.deepl.com/v2/translate',
+    model: 'deepl-free',
+    hint: '免费计划 50 万字符/月，学术语感极佳',
+  },
+  {
+    label: '百度翻译开放平台',
+    protocol: 'baidu_translate',
+    base_url: 'https://fanyi-api.baidu.com/api/trans/vip/translate',
+    model: '',
+    hint: '国内直连极快，个人免费 100 万字符/月（填 APP ID + 密钥）',
+  },
+  {
+    label: '有道智云翻译',
+    protocol: 'youdao_translate',
+    base_url: 'https://openapi.youdao.com/api',
+    model: '',
+    hint: '国内直连稳定（填应用 ID appKey + 应用密钥 appSecret）',
+  },
+  {
+    label: 'LibreTranslate（开源）',
+    protocol: 'libre_translate',
+    base_url: 'https://libretranslate.com/translate',
+    model: 'libretranslate',
+    hint: '开源可自建翻译引擎，无厂商锁定',
+  },
+];
+
+const ALL_TEMPLATES: Template[] = [...AI_TEMPLATES, ...MT_TEMPLATES];
 
 interface FormState {
   id?: string;
@@ -127,8 +188,27 @@ export const ProviderManager: React.FC<ProviderManagerProps> = ({ providers, onR
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing) return;
-    if (!editing.name.trim() || !editing.base_url.trim() || !editing.model.trim()) {
-      setFormError('请填写名称、Base URL 和模型 ID');
+    const isMt = isMtProtocol(editing.protocol);
+    if (!editing.name.trim() || !editing.base_url.trim()) {
+      setFormError('请填写显示名称和接口地址');
+      return;
+    }
+    if ((editing.protocol === 'baidu_translate' || editing.protocol === 'youdao_translate') && !editing.model.trim()) {
+      setFormError(editing.protocol === 'baidu_translate' ? '请填写百度翻译 APP ID' : '请填写有道应用 ID (appKey)');
+      return;
+    }
+    if (!isMt && !editing.model.trim()) {
+      setFormError('请填写模型 ID');
+      return;
+    }
+    if (
+      !editing.id &&
+      (editing.protocol === 'baidu_translate' ||
+        editing.protocol === 'youdao_translate' ||
+        editing.protocol === 'deepl_translate') &&
+      !editing.api_key.trim()
+    ) {
+      setFormError('请填写密钥 / Auth Key');
       return;
     }
     if (editing.headers_json.trim()) {
@@ -240,9 +320,9 @@ export const ProviderManager: React.FC<ProviderManagerProps> = ({ providers, onR
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">已配置的 AI 翻译接口</h3>
+              <h3 className="text-sm font-semibold text-slate-900">已配置的翻译与 AI 接口</h3>
               <p className="text-xs text-slate-500">
-                所有 AI 拆分与翻译请求均由云端服务器代理转发，Web 与 APK 无 CORS 跨域限制。
+                支持 AI 大模型（用于智能拆分/高质量翻译/Copilot）及 7 种非 AI 传统翻译引擎（免费或官方 API，零 Token 成本）。
               </p>
             </div>
             <button
@@ -255,18 +335,40 @@ export const ProviderManager: React.FC<ProviderManagerProps> = ({ providers, onR
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {TEMPLATES.map((tpl) => (
-              <button
-                key={tpl.label}
-                type="button"
-                onClick={() => startNew(tpl)}
-                className="flex flex-col items-start rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3 text-left transition hover:border-blue-400 hover:bg-blue-50/50"
-              >
-                <span className="text-xs font-semibold text-slate-800">+ 快速添加 {tpl.label}</span>
-                <span className="mt-0.5 text-[11px] text-slate-500">{tpl.hint}</span>
-              </button>
-            ))}
+          <div className="space-y-3">
+            <div>
+              <h4 className="mb-1.5 text-[11px] font-semibold text-slate-500">AI 大模型接口（翻译 + 拆分 + Copilot）</h4>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {AI_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.label}
+                    type="button"
+                    onClick={() => startNew(tpl)}
+                    className="flex flex-col items-start rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3 text-left transition hover:border-blue-400 hover:bg-blue-50/50"
+                  >
+                    <span className="text-xs font-semibold text-slate-800">+ {tpl.label}</span>
+                    <span className="mt-0.5 text-[11px] text-slate-500">{tpl.hint}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <h4 className="mb-1.5 text-[11px] font-semibold text-teal-700">非 AI 传统翻译引擎（免费 / 官方 API，省 Token）</h4>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {MT_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.label}
+                    type="button"
+                    onClick={() => startNew(tpl)}
+                    className="flex flex-col items-start rounded-xl border border-dashed border-teal-300 bg-teal-50/40 p-3 text-left transition hover:border-teal-500 hover:bg-teal-50"
+                  >
+                    <span className="text-xs font-semibold text-teal-900">+ {tpl.label}</span>
+                    <span className="mt-0.5 text-[11px] text-slate-500">{tpl.hint}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           {providers.length === 0 ? (
@@ -288,6 +390,15 @@ export const ProviderManager: React.FC<ProviderManagerProps> = ({ providers, onR
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-semibold text-slate-900">{p.name}</span>
+                          <span
+                            className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                              isMtProtocol(p.protocol)
+                                ? 'bg-teal-100 text-teal-800'
+                                : 'bg-indigo-100 text-indigo-700'
+                            }`}
+                          >
+                            {isMtProtocol(p.protocol) ? '非AI翻译' : 'AI'}
+                          </span>
                           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
                             {PROTOCOL_LABELS[p.protocol]}
                           </span>
@@ -400,19 +511,35 @@ export const ProviderManager: React.FC<ProviderManagerProps> = ({ providers, onR
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">协议类型</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700">协议 / 翻译引擎</label>
               <select
                 value={editing.protocol}
                 onChange={(e) => {
                   const protocol = e.target.value as ProtocolType;
-                  setEditing({ ...editing, protocol });
+                  const tpl = ALL_TEMPLATES.find((t) => t.protocol === protocol);
+                  setEditing({
+                    ...editing,
+                    protocol,
+                    ...(tpl && !editing.id ? { base_url: tpl.base_url, model: tpl.model } : {}),
+                  });
                 }}
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
               >
-                <option value="openai_responses">OpenAI Responses (/responses)</option>
-                <option value="openai_chat">OpenAI Chat 兼容 (/chat/completions)</option>
-                <option value="anthropic">Anthropic Messages (/v1/messages)</option>
-                <option value="gemini">Google Gemini (streamGenerateContent)</option>
+                <optgroup label="AI 大模型接口">
+                  <option value="openai_responses">OpenAI Responses (/responses)</option>
+                  <option value="openai_chat">OpenAI Chat 兼容 (/chat/completions)</option>
+                  <option value="anthropic">Anthropic Messages (/v1/messages)</option>
+                  <option value="gemini">Google Gemini (streamGenerateContent)</option>
+                </optgroup>
+                <optgroup label="非 AI 传统翻译引擎">
+                  <option value="google_translate">Google 翻译（免密钥）</option>
+                  <option value="bing_translate">Bing 微软翻译（免密钥 / 可填 Azure Key）</option>
+                  <option value="mymemory_translate">MyMemory 翻译（免密钥 / 可填邮箱）</option>
+                  <option value="deepl_translate">DeepL 翻译（Auth Key）</option>
+                  <option value="baidu_translate">百度翻译开放平台（APP ID + 密钥）</option>
+                  <option value="youdao_translate">有道智云翻译（appKey + appSecret）</option>
+                  <option value="libre_translate">LibreTranslate（开源引擎）</option>
+                </optgroup>
               </select>
             </div>
           </div>
@@ -433,62 +560,101 @@ export const ProviderManager: React.FC<ProviderManagerProps> = ({ providers, onR
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">
-                API Key {editing.id ? '（留空则保留原 Key）' : ''}
+                {editing.protocol === 'baidu_translate'
+                  ? '密钥 Secret Key'
+                  : editing.protocol === 'youdao_translate'
+                    ? '应用密钥 (appSecret)'
+                    : editing.protocol === 'deepl_translate'
+                      ? 'DeepL Auth Key'
+                      : isMtProtocol(editing.protocol)
+                        ? 'API Key（免费通道可留空）'
+                        : 'API Key'}
+                {editing.id ? '（留空则保留原 Key）' : ''}
               </label>
               <input
                 type="password"
                 value={editing.api_key}
                 onChange={(e) => setEditing({ ...editing, api_key: e.target.value })}
-                placeholder={editing.id ? '留空不修改' : 'sk-...'}
+                placeholder={
+                  editing.id
+                    ? '留空不修改'
+                    : editing.protocol === 'google_translate' || editing.protocol === 'bing_translate' || editing.protocol === 'mymemory_translate'
+                      ? '免密钥可直接留空'
+                      : 'sk-...'
+                }
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-blue-500"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">模型 ID</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                {editing.protocol === 'baidu_translate'
+                  ? '百度翻译 APP ID'
+                  : editing.protocol === 'youdao_translate'
+                    ? '有道应用 ID (appKey)'
+                    : editing.protocol === 'mymemory_translate'
+                      ? '标识 / 联系邮箱（填邮箱额度提升至 5 万字/天）'
+                      : isMtProtocol(editing.protocol)
+                        ? '引擎标识'
+                        : '模型 ID'}
+              </label>
               <input
                 type="text"
                 value={editing.model}
                 onChange={(e) => setEditing({ ...editing, model: e.target.value })}
-                placeholder="gpt-4.1-mini / claude-sonnet-4-20250514"
+                placeholder={
+                  editing.protocol === 'baidu_translate'
+                    ? '例如 2024xxxxxxxx'
+                    : editing.protocol === 'youdao_translate'
+                      ? '应用 ID'
+                      : editing.protocol === 'mymemory_translate'
+                        ? 'mymemory-free 或 your@email.com'
+                        : isMtProtocol(editing.protocol)
+                          ? '默认即可'
+                          : 'gpt-4.1-mini / claude-sonnet-4-20250514'
+                }
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-blue-500"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Temperature</label>
-              <input
-                type="number"
-                step="0.1"
-                min="0"
-                max="2"
-                value={editing.temperature}
-                onChange={(e) => setEditing({ ...editing, temperature: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-blue-500"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Max Tokens</label>
-              <input
-                type="number"
-                step="256"
-                min="128"
-                max="16384"
-                value={editing.max_tokens}
-                onChange={(e) => setEditing({ ...editing, max_tokens: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-blue-500"
-              />
-            </div>
-            <label className="col-span-2 flex items-center gap-2 pt-5 text-xs text-slate-700 sm:col-span-1">
+            {!isMtProtocol(editing.protocol) && (
+              <>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Temperature</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="2"
+                    value={editing.temperature}
+                    onChange={(e) => setEditing({ ...editing, temperature: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Max Tokens</label>
+                  <input
+                    type="number"
+                    step="256"
+                    min="128"
+                    max="16384"
+                    value={editing.max_tokens}
+                    onChange={(e) => setEditing({ ...editing, max_tokens: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-blue-500"
+                  />
+                </div>
+              </>
+            )}
+            <label className={`flex items-center gap-2 text-xs text-slate-700 ${isMtProtocol(editing.protocol) ? 'col-span-2 pt-1' : 'col-span-2 pt-5 sm:col-span-1'}`}>
               <input
                 type="checkbox"
                 checked={editing.is_default}
                 onChange={(e) => setEditing({ ...editing, is_default: e.target.checked })}
                 className="h-4 w-4 rounded border-slate-300 text-blue-600"
               />
-              设为默认模型
+              设为默认接口
             </label>
           </div>
 
