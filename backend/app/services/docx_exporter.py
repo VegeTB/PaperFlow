@@ -690,3 +690,109 @@ def build_study_note_docx(paper: Dict[str, Any], document: Dict[str, Any]) -> by
         for zip_name, raw_bytes, _ctype in media.files:
             zf.writestr(zip_name, raw_bytes)
     return buf.getvalue()
+
+
+def build_bibliography_docx(
+    style_name: str,
+    heading: str,
+    entries: List[Dict[str, Any]],
+) -> bytes:
+    """Build a valid OOXML Word (.docx) bibliography with hanging indents and italics."""
+    body_parts: List[str] = [
+        _paragraph_xml(
+            _run_xml(heading or "参考文献", bold=True, color="0F172A", size_half_pt=32),
+            style="Title",
+            space_before=0,
+            space_after=80,
+            line=320,
+        ),
+        _paragraph_xml(
+            _run_xml(
+                f"格式：{style_name} · 共 {len(entries)} 篇",
+                color="64748B",
+                size_half_pt=18,
+            ),
+            bottom_border="CBD5E1",
+            space_before=0,
+            space_after=180,
+            line=260,
+        ),
+    ]
+
+    for entry in entries:
+        segments = entry.get("segments") if isinstance(entry, dict) else []
+        runs: List[str] = []
+        for seg in segments or []:
+            if not isinstance(seg, dict):
+                continue
+            text = str(seg.get("text") or "")
+            if not text:
+                continue
+            rpr_parts: List[str] = [
+                '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="SimSun" w:cs="Times New Roman"/>',
+                '<w:color w:val="0F172A"/>',
+                '<w:sz w:val="21"/><w:szCs w:val="21"/>',
+            ]
+            if seg.get("bold"):
+                rpr_parts.append("<w:b/><w:bCs/>")
+            if seg.get("italic"):
+                rpr_parts.append("<w:i/><w:iCs/>")
+            t_attr = (
+                ' xml:space="preserve"'
+                if (text.startswith(" ") or text.endswith(" ") or "  " in text)
+                else ""
+            )
+            runs.append(f'<w:r><w:rPr>{"".join(rpr_parts)}</w:rPr><w:t{t_attr}>{_xml_text(text)}</w:t></w:r>')
+        body_parts.append(
+            _paragraph_xml(
+                "".join(runs),
+                space_before=0,
+                space_after=90,
+                line=360,
+                left_indent=420,
+                hanging=420,
+            )
+        )
+
+    body_parts.append(
+        '<w:sectPr>'
+        '<w:pgSz w:w="11906" w:h="16838"/>'
+        '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>'
+        '</w:sectPr>'
+    )
+
+    document_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f'<w:body>{"".join(body_parts)}</w:body>'
+        '</w:document>'
+    )
+
+    content_types_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\n'
+        '  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>\n'
+        '  <Default Extension="xml" ContentType="application/xml"/>\n'
+        '  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>\n'
+        '  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>\n'
+        '  <Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>\n'
+        '</Types>'
+    )
+
+    doc_rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n'
+        '  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>\n'
+        '  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>\n'
+        '</Relationships>'
+    )
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", content_types_xml)
+        zf.writestr("_rels/.rels", _RELS_XML)
+        zf.writestr("word/_rels/document.xml.rels", doc_rels_xml)
+        zf.writestr("word/styles.xml", _STYLES_XML)
+        zf.writestr("word/numbering.xml", _NUMBERING_XML)
+        zf.writestr("word/document.xml", document_xml)
+    return buf.getvalue()

@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  BookMarked,
   BookOpen,
   Bot,
   CheckSquare,
@@ -48,6 +49,7 @@ interface PaperListProps {
   onBatchFetchPdf: (paperIds?: string[]) => void;
   onStopBatchFetchPdf: () => void;
   onCancelJob: (paperId: string) => void;
+  onOpenCitation: (papers: Paper[]) => void;
   onOpenSidebarMobile: () => void;
 }
 
@@ -85,6 +87,7 @@ export const PaperList: React.FC<PaperListProps> = ({
   onBatchFetchPdf,
   onStopBatchFetchPdf,
   onCancelJob,
+  onOpenCitation,
   onOpenSidebarMobile,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -229,8 +232,26 @@ export const PaperList: React.FC<PaperListProps> = ({
             </span>
           </div>
 
-          {/* Mendeley-style import buttons */}
+          {/* Library import & citation buttons */}
           <div className="flex flex-wrap items-center gap-1.5">
+            {papers.length > 0 && (
+              <button
+                type="button"
+                aria-label="生成参考文献"
+                onClick={() => {
+                  const chosen =
+                    batchMode && checkedIds.length > 0
+                      ? papers.filter((p) => checkedIds.includes(p.id))
+                      : papers;
+                  onOpenCitation(chosen);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-100"
+                title="按国标/期刊格式生成可粘贴的参考文献表"
+              >
+                <BookMarked className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">引用</span>
+              </button>
+            )}
             {noPdfCount > 0 && !batchFetchStatus?.running && (
               <button
                 type="button"
@@ -410,6 +431,14 @@ export const PaperList: React.FC<PaperListProps> = ({
                 <Tag className="h-3 w-3" />
               </button>
             </div>
+            <button
+              type="button"
+              onClick={() => onOpenCitation(papers.filter((p) => checkedIds.includes(p.id)))}
+              className="inline-flex items-center gap-1 rounded border border-teal-300 bg-white px-2 py-1 text-[11px] text-teal-800 hover:bg-teal-50"
+            >
+              <BookMarked className="h-3 w-3" />
+              生成参考文献
+            </button>
             <button
               type="button"
               onClick={() => onBatchFetchPdf(checkedIds)}
@@ -598,7 +627,7 @@ export const PaperList: React.FC<PaperListProps> = ({
               </button>
             </div>
             <p className="text-xs text-slate-500">
-              从知网、Web of Science、Scopus、IEEE、PubMed、Mendeley 或 Zotero 导出的 <code>.ris</code> 文件，可一次录入多篇文献并自动按 DOI 去重（导入后可随时为某篇补充 PDF）。
+              从知网、Web of Science、Scopus、IEEE、PubMed 或任意支持 RIS 标准的文献工具导出的 <code>.ris</code> 文件，可一次录入多篇文献并自动按 DOI 去重（导入后可随时为某篇补充 PDF）。
             </p>
             <div>
               <button

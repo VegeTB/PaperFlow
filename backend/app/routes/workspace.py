@@ -15,7 +15,7 @@ from ..auth import require_auth
 from ..config import NOTE_IMAGES_DIR, ensure_dirs
 from ..db import db_tx, get_connection
 from ..services.ai_protocols import stream_chat_completion
-from ..services.docx_exporter import build_study_note_docx
+from ..services.docx_exporter import build_bibliography_docx, build_study_note_docx
 
 router = APIRouter(prefix="/api", tags=["workspace"], dependencies=[Depends(require_auth)])
 
@@ -353,6 +353,41 @@ def export_study_note_docx_get(paper_id: str):
 @router.post("/papers/{paper_id}/study-note/export-docx")
 def export_study_note_docx_post(paper_id: str, body: StudyNoteExportBody | None = None):
     return _export_study_note_docx_response(paper_id, body.document if body else None)
+
+
+class CitationSegment(BaseModel):
+    text: str = Field(max_length=4000)
+    italic: bool = False
+    bold: bool = False
+
+
+class BibliographyEntry(BaseModel):
+    segments: list[CitationSegment] = Field(min_length=1, max_length=60)
+
+
+class BibliographyDocxBody(BaseModel):
+    styleName: str = Field(default="GB/T 7714-2015", min_length=1, max_length=100)
+    heading: str = Field(default="参考文献", min_length=1, max_length=120)
+    entries: list[BibliographyEntry] = Field(min_length=1, max_length=500)
+
+
+@router.post("/citations/export-docx")
+def export_bibliography_docx(body: BibliographyDocxBody):
+    docx_bytes = build_bibliography_docx(
+        body.styleName,
+        body.heading,
+        [e.model_dump() for e in body.entries],
+    )
+    safe_style = re.sub(r'[\\/:*?"<>|]+', "_", body.styleName.strip())[:40] or "citations"
+    filename = f"参考文献_{safe_style}.docx"
+    return Response(
+        content=docx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}",
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 class ChatMessage(BaseModel):

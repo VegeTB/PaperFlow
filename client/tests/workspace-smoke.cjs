@@ -38,6 +38,26 @@ async function main() {
         });
 
         await page.goto(base);
+
+        // Verify Bibliography / Citation Generator modal in Library view
+        await page.getByRole('button', { name: '生成参考文献' }).click();
+        const citeDialog = page.getByRole('dialog', { name: '参考文献格式化与导出' });
+        await citeDialog.waitFor();
+        await citeDialog.getByText(/\[1\]/).first().waitFor();
+        await citeDialog.getByRole('button', { name: 'IEEE', exact: true }).click();
+        await citeDialog.getByRole('button', { name: 'APA 7', exact: true }).click();
+        await citeDialog.getByRole('button', { name: 'BibTeX (.bib)' }).click();
+        await citeDialog.getByRole('textbox', { name: 'BibTeX 内容' }).waitFor();
+        await citeDialog.getByRole('button', { name: '格式化文献表' }).click();
+        const bibDocxWait = page.waitForResponse((r) =>
+          r.request().method() === 'POST' && r.url().endsWith('/api/citations/export-docx')
+        );
+        await citeDialog.getByRole('button', { name: '导出 Word (.docx)' }).click();
+        const bibDocxResp = await bibDocxWait;
+        assert.equal(bibDocxResp.status(), 200);
+        assert.ok((bibDocxResp.headers()['content-type'] || '').includes('wordprocessingml.document'));
+        await citeDialog.getByRole('button', { name: '关闭参考文献窗口' }).click();
+
         await page.getByRole('button', { name: '打开 Copilot' }).click();
         assert.equal(sends, 0);
         await page.getByRole('textbox', { name: '向 Copilot 提问' }).fill('Summarize');

@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BookMarked,
   BookOpen,
   Check,
   CloudDownload,
+  Copy,
   Download,
   Loader2,
   PlayCircle,
@@ -15,6 +17,11 @@ import {
 } from 'lucide-react';
 import { api } from '../../api/client';
 import type { Folder, Paper, ReadStatus, TranslationJob } from '../../types';
+import {
+  copyRichBibliography,
+  formatCitation,
+  loadSavedCitationStyle,
+} from '../../utils/citations';
 
 interface PaperInspectorProps {
   paper: Paper | null;
@@ -27,6 +34,7 @@ interface PaperInspectorProps {
   onOpenSettings: () => void;
   onStartFullJob: (paper: Paper) => void;
   onCancelJob: (paperId: string) => void;
+  onOpenCitation: (papers: Paper[]) => void;
   onCloseMobile?: () => void;
   width?: number;
 }
@@ -42,6 +50,7 @@ export const PaperInspector: React.FC<PaperInspectorProps> = ({
   onOpenSettings,
   onStartFullJob,
   onCancelJob,
+  onOpenCitation,
   onCloseMobile,
   width,
 }) => {
@@ -59,6 +68,7 @@ export const PaperInspector: React.FC<PaperInspectorProps> = ({
   const [aiLoading, setAiLoading] = useState(false);
   const [attaching, setAttaching] = useState(false);
   const [fetchingPdf, setFetchingPdf] = useState(false);
+  const [copiedCite, setCopiedCite] = useState(false);
   const [infoMsg, setInfoMsg] = useState('');
   const [error, setError] = useState('');
 
@@ -311,6 +321,33 @@ export const PaperInspector: React.FC<PaperInspectorProps> = ({
           >
             <Download className="h-3.5 w-3.5" />
             导出双语 MD
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              const style = loadSavedCitationStyle();
+              const formatted = formatCitation(paper, style, 1);
+              try {
+                await copyRichBibliography([formatted]);
+                setCopiedCite(true);
+                setTimeout(() => setCopiedCite(false), 1800);
+              } catch {
+                setError('复制引用失败，请检查剪贴板权限');
+              }
+            }}
+            className="inline-flex items-center justify-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2 py-1.5 text-[11px] font-medium text-teal-800 hover:bg-teal-100"
+            title="按上次选用的格式复制带斜体与缩进的引用（可直接粘贴至 Word）"
+          >
+            {copiedCite ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+            {copiedCite ? '已复制引用' : '复制引用'}
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenCitation([paper])}
+            className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <BookMarked className="h-3.5 w-3.5 text-teal-600" />
+            多格式 / 导出
           </button>
         </div>
         {infoMsg && <p className="text-xs text-emerald-700">{infoMsg}</p>}

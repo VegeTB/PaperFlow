@@ -4,6 +4,7 @@ import type { Folder, Paper, Provider, TagCount, TranslationJob } from '../../ty
 import { Sidebar, type LibraryFilter } from './Sidebar';
 import { PaperList } from './PaperList';
 import { PaperInspector } from './PaperInspector';
+import { CitationModal } from './CitationModal';
 import type { CopilotContext } from '../CopilotDialog';
 import { SplitHandle } from '../SplitHandle';
 
@@ -55,6 +56,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [batchFetchStatus, setBatchFetchStatus] = useState<{ running: boolean; text: string } | null>(null);
   const batchAbortRef = useRef<AbortController | null>(null);
   const [activeJobs, setActiveJobs] = useState<TranslationJob[]>([]);
+  const [citationPapers, setCitationPapers] = useState<Paper[] | null>(null);
   const prevActiveCountRef = useRef<number>(0);
   const [sidebarW, setSidebarW] = useState<number>(() => loadLibW('paperflow_layout_lib_left_w', 240, 180, 360));
   const [inspectorW, setInspectorW] = useState<number>(() => loadLibW('paperflow_layout_lib_right_w', 320, 260, 520));
@@ -421,6 +423,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         onBatchFetchPdf={(ids) => void handleBatchFetchPdf(ids)}
         onStopBatchFetchPdf={handleStopBatchFetchPdf}
         onCancelJob={(paperId) => void handleCancelJob(paperId)}
+        onOpenCitation={(list) => setCitationPapers(list)}
         onOpenSidebarMobile={() => setMobileSidebarOpen(true)}
       />
 
@@ -444,6 +447,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           onOpenSettings={onOpenSettings}
           onStartFullJob={(p) => void handleStartFullJob(p)}
           onCancelJob={(paperId) => void handleCancelJob(paperId)}
+          onOpenCitation={(list) => setCitationPapers(list)}
         />
       </div>
 
@@ -462,11 +466,19 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               onOpenSettings={onOpenSettings}
               onStartFullJob={(p) => void handleStartFullJob(p)}
               onCancelJob={(paperId) => void handleCancelJob(paperId)}
+              onOpenCitation={(list) => setCitationPapers(list)}
               onCloseMobile={() => setMobileInspectorOpen(false)}
             />
           </div>
         </div>
       )}
+
+      <CitationModal
+        open={citationPapers !== null}
+        initialPapers={citationPapers || []}
+        allPapers={papers}
+        onClose={() => setCitationPapers(null)}
+      />
 
       {toast && (
         <div

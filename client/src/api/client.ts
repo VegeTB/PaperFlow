@@ -604,4 +604,35 @@ export const api = {
       `/api/copilot/sessions/${encodeURIComponent(id)}`,
       { method: 'DELETE' }
     ),
+
+  exportBibliographyDocx: async (payload: {
+    styleName: string;
+    heading?: string;
+    entries: { segments: { text: string; italic?: boolean; bold?: boolean }[] }[];
+  }) => {
+    const res = await fetch(apiUrl('/api/citations/export-docx'), {
+      method: 'POST',
+      credentials: 'include',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload),
+    });
+    if (res.status === 401) {
+      clearAuthToken();
+      unauthorizedHandler?.();
+      throw new Error('需要登录验证');
+    }
+    if (!res.ok) {
+      let msg = `导出参考文献 Word 失败 (${res.status})`;
+      try {
+        const j = await res.json();
+        if (typeof j?.detail === 'string') msg = j.detail;
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const safeStyle = payload.styleName.replace(/[\\/:*?"<>|]+/g, '_').slice(0, 40) || 'citations';
+    triggerBlobDownload(`参考文献_${safeStyle}.docx`, blob);
+  },
 };

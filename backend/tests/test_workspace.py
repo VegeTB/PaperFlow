@@ -448,6 +448,44 @@ class TestWorkspace(unittest.TestCase):
         self.assertEqual(self.client.get(base).status_code, 401)
         self.assertEqual(self.client.post(base, json={}).status_code, 401)
 
+    def test_bibliography_docx_export_and_auth(self):
+        payload = {
+            "styleName": "IEEE",
+            "heading": "参考文献",
+            "entries": [
+                {
+                    "segments": [
+                        {"text": '[1] A. Vaswani et al., "Attention Is All You Need," '},
+                        {"text": "NeurIPS", "italic": True},
+                        {"text": ", 2017."},
+                    ]
+                },
+                {
+                    "segments": [
+                        {"text": '[2] J. Devlin et al., "BERT," '},
+                        {"text": "NAACL", "italic": True},
+                        {"text": ", 2019."},
+                    ]
+                },
+            ],
+        }
+        res = self.client.post("/api/citations/export-docx", json=payload)
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("wordprocessingml.document", res.headers["content-type"])
+        with zipfile.ZipFile(io.BytesIO(res.content)) as zf:
+            for req_name in ("[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/styles.xml", "word/numbering.xml"):
+                self.assertIn(req_name, zf.namelist())
+                ET.fromstring(zf.read(req_name))
+            doc_xml = zf.read("word/document.xml").decode("utf-8")
+            self.assertIn('<w:ind w:left="420" w:hanging="420"/>', doc_xml)
+            self.assertIn("<w:i/>", doc_xml)
+            self.assertIn("Attention Is All You Need", doc_xml)
+            self.assertIn("NeurIPS", doc_xml)
+            self.assertIn("BERT", doc_xml)
+
+        self.app.dependency_overrides.clear()
+        self.assertEqual(self.client.post("/api/citations/export-docx", json=payload).status_code, 401)
+
 
 class TestCloudSyncDb(unittest.TestCase):
     def test_sqlite_delete_journal_mode_and_checkpoint(self):
