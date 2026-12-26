@@ -70,15 +70,26 @@ class TestMtTranslators(unittest.TestCase):
 
     def test_all_seven_mt_engines_mocked(self):
         calls = []
+        fail_clients5 = {"flag": False}
 
         async def handler(method, url, params=None, headers=None, json_body=None, data=None):
             calls.append((method, url, params, headers, json_body, data))
+            if "clients5.google.com" in url:
+                if fail_clients5["flag"]:
+                    return _MockResponse(429, text="rate limited")
+                return _MockResponse(200, [["注意力就是你所需要的。", "en"]])
             if "translate.googleapis.com" in url:
-                return _MockResponse(200, [[["注意力就是你所需要的。", "Attention is all you need."]]])
-            if "edge.microsoft.com/translate/auth" in url:
-                return _MockResponse(200, text="mock-edge-jwt")
+                return _MockResponse(200, [[["Google 回退译文。", "Attention is all you need."]]])
+            if "www.bing.com/translator" in url:
+                html = 'IG:"MOCK_IG" data-iid="translator.5025" var params_AbusePreventionHelper = [123456,"MOCK_TOK",360000];'
+                return _MockResponse(200, text=html)
+            if "www.bing.com/ttranslatev3" in url:
+                self.assertEqual(params["IG"], "MOCK_IG")
+                self.assertEqual(data["token"], "MOCK_TOK")
+                self.assertEqual(data["key"], "123456")
+                return _MockResponse(200, [{"translations": [{"text": "Bing 网页译文"}]}], text='[{"translations":[{"text":"Bing 网页译文"}]}]')
             if "cognitive.microsofttranslator.com" in url:
-                return _MockResponse(200, [{"translations": [{"text": "微软译文"}]}])
+                return _MockResponse(200, [{"translations": [{"text": "Azure 译文"}]}])
             if "fanyi-api.baidu.com" in url:
                 expected_sign = hashlib.md5(f"APP1{data['q']}{data['salt']}SEC1".encode("utf-8")).hexdigest()
                 self.assertEqual(data["sign"], expected_sign)
@@ -100,8 +111,7 @@ class TestMtTranslators(unittest.TestCase):
                 return _MockResponse(200, {"translatedText": "Libre 译文"})
             return _MockResponse(404)
 
-        mt._bing_jwt_cache["token"] = ""
-        mt._bing_jwt_cache["exp"] = 0.0
+        mt._bing_web_cache.update({"host": "", "ig": "", "iid": "", "key": "", "token": "", "cookies": {}, "counter": 0, "exp": 0.0})
 
         def factory(*args, **kwargs):
             return _MockAsyncClient(handler, *args, **kwargs)
@@ -109,8 +119,12 @@ class TestMtTranslators(unittest.TestCase):
         with patch.object(mt.httpx, "AsyncClient", side_effect=factory):
             cases = [
                 ({"protocol": "google_translate", "base_url": "", "api_key": "", "model": "google-free"}, "注意力就是你所需要的。"),
-                ({"protocol": "bing_translate", "base_url": "", "api_key": "", "model": "bing-edge-free"}, "微软译文"),
-                ({"protocol": "bing_translate", "base_url": "", "api_key": "azure-key", "model": "bing"}, "微软译文"),
+                # Legacy saved googleapis URL transparently tries clients5 first
+                ({"protocol": "google_translate", "base_url": "https://translate.googleapis.com/translate_a/single", "api_key": "", "model": "google-free"}, "注意力就是你所需要的。"),
+                # Free Bing web translator flow (even for legacy saved api-edge URL)
+                ({"protocol": "bing_translate", "base_url": "https://api-edge.cognitive.microsofttranslator.com", "api_key": "", "model": "bing-edge-free"}, "Bing 网页译文"),
+                # Official Azure Bing key path
+                ({"protocol": "bing_translate", "base_url": "", "api_key": "azure-key", "model": "bing"}, "Azure 译文"),
                 ({"protocol": "baidu_translate", "base_url": "", "api_key": "SEC1", "model": "APP1"}, "百度译文"),
                 ({"protocol": "youdao_translate", "base_url": "", "api_key": "YS1", "model": "YK1"}, "有道译文"),
                 ({"protocol": "mymemory_translate", "base_url": "", "api_key": "", "model": "user@example.com"}, "记忆库译文"),
@@ -120,6 +134,17 @@ class TestMtTranslators(unittest.TestCase):
             for cfg, expected in cases:
                 out = asyncio.run(mt.translate_with_mt(cfg, "Attention is all you need.", target_lang="zh-CN"))
                 self.assertEqual(out, expected, f"Failed for {cfg['protocol']}")
+
+            # Verify automatic fallback from clients5 (429) to gtx endpoint
+            fail_clients5["flag"] = True
+            fallback_out = asyncio.run(
+                mt.translate_with_mt(
+                    {"protocol": "google_translate", "base_url": "", "api_key": "", "model": "google-free"},
+                    "Attention is all you need.",
+                    target_lang="zh-CN",
+                )
+            )
+            self.assertEqual(fallback_out, "Google 回退译文。")
 
     def test_routes_integration_and_ai_guard(self):
         with tempfile.TemporaryDirectory() as tmp:

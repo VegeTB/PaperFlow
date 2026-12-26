@@ -75,16 +75,16 @@ const MT_TEMPLATES: Template[] = [
   {
     label: 'Google 翻译（免密钥）',
     protocol: 'google_translate',
-    base_url: 'https://translate.googleapis.com/translate_a/single',
+    base_url: 'https://clients5.google.com/translate_a/t',
     model: 'google-free',
-    hint: '免 API Key，权威稳定，需服务器可访问 Google',
+    hint: '免 API Key，优先走 clients5 通道并自动回退备用接口',
   },
   {
     label: 'Bing 微软翻译（免密钥）',
     protocol: 'bing_translate',
-    base_url: 'https://api-edge.cognitive.microsofttranslator.com',
-    model: 'bing-edge-free',
-    hint: '默认免密钥直连 Edge 通道；填入 Key 自动切 Azure 官方',
+    base_url: 'https://www.bing.com/translator',
+    model: 'bing-web-free',
+    hint: '默认免密钥直连 Bing 网页通道（LLM 增强译文）；填 Key 自动切 Azure 官方',
   },
   {
     label: 'MyMemory 翻译（免密钥）',

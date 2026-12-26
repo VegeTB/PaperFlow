@@ -68,8 +68,8 @@
 
 如果你不想克隆代码或安装 Node.js，直接去 **[GitHub Releases](https://github.com/VegeTB/PaperFlow/releases/latest)** 下载预构建好的快速部署压缩包即可：
 
-- **Windows / macOS**：下载 `PaperFlow-v2.11.0-QuickDeploy.zip`
-- **Linux / NAS**：下载 `PaperFlow-v2.11.0-QuickDeploy.tar.gz`
+- **Windows / macOS**：下载 `PaperFlow-v2.11.1-QuickDeploy.zip`
+- **Linux / NAS**：下载 `PaperFlow-v2.11.1-QuickDeploy.tar.gz`
 - **校验文件**：`SHA256SUMS.txt`（可选校验完整性）
 
 **使用方法（3 步搞定）：**

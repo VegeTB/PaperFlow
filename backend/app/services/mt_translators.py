@@ -28,8 +28,8 @@ KEYLESS_MT_PROTOCOLS = {
 }
 
 MT_DEFAULT_ENDPOINTS: Dict[str, str] = {
-    "google_translate": "https://translate.googleapis.com/translate_a/single",
-    "bing_translate": "https://api-edge.cognitive.microsofttranslator.com",
+    "google_translate": "https://clients5.google.com/translate_a/t",
+    "bing_translate": "https://www.bing.com/translator",
     "baidu_translate": "https://fanyi-api.baidu.com/api/trans/vip/translate",
     "youdao_translate": "https://openapi.youdao.com/api",
     "mymemory_translate": "https://api.mymemory.translated.net/get",
@@ -39,7 +39,7 @@ MT_DEFAULT_ENDPOINTS: Dict[str, str] = {
 
 MT_DEFAULT_MODELS: Dict[str, str] = {
     "google_translate": "google-free",
-    "bing_translate": "bing-edge-free",
+    "bing_translate": "bing-web-free",
     "baidu_translate": "",
     "youdao_translate": "",
     "mymemory_translate": "mymemory-free",
@@ -53,8 +53,22 @@ _CAPTION_RE = re.compile(r"^(?:fig(?:ure)?|table|algorithm|图|表)\s*\.?\s*\d+"
 _ABSTRACT_RE = re.compile(r"^(?:abstract|摘要)\b", re.I)
 _NUM_HEAD_RE = re.compile(r"^(?:\d+(?:\.\d+)*|[IVX]+)\.?\s+[A-Z\u4e00-\u9fff][^\n]{1,78}$")
 
-# Simple in-memory cache for Bing Edge free auth JWT
-_bing_jwt_cache: Dict[str, Any] = {"token": "", "exp": 0.0}
+_BROWSER_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+# Simple in-memory cache for Bing Web free translator session
+_bing_web_cache: Dict[str, Any] = {
+    "host": "",
+    "ig": "",
+    "iid": "",
+    "key": "",
+    "token": "",
+    "cookies": {},
+    "counter": 0,
+    "exp": 0.0,
+}
 
 _BAIDU_ERRORS: Dict[str, str] = {
     "52001": "百度翻译请求超时，请重试",
@@ -329,47 +343,152 @@ def _apply_glossary_hint(text: str, glossary_items: Optional[List[Dict[str, Any]
     return out
 
 
+def _parse_google_clients5(data: Any) -> str:
+    if isinstance(data, list):
+        parts: List[str] = []
+        for item in data:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, list) and item and isinstance(item[0], str):
+                parts.append(item[0])
+        return "".join(parts).strip()
+    return ""
+
+
 async def _translate_google(
     client: httpx.AsyncClient,
     provider: Dict[str, Any],
     text: str,
     target_lang: str,
 ) -> str:
-    base_url = (provider.get("base_url") or "").strip() or MT_DEFAULT_ENDPOINTS["google_translate"]
-    if "translate_a/single" not in base_url:
-        base_url = base_url.rstrip("/") + "/translate_a/single"
+    raw_base = (provider.get("base_url") or "").strip()
+    is_default_host = (
+        not raw_base
+        or "translate.googleapis.com" in raw_base
+        or "clients5.google.com" in raw_base
+        or "translate.google.com" in raw_base
+    )
+    if is_default_host:
+        candidates = [
+            ("clients5", "https://clients5.google.com/translate_a/t"),
+            ("gtx", "https://translate.googleapis.com/translate_a/single"),
+        ]
+    else:
+        url = raw_base
+        kind = "clients5" if "translate_a/t" in url else "gtx"
+        if kind == "gtx" and "translate_a/single" not in url:
+            url = url.rstrip("/") + "/translate_a/single"
+        candidates = [(kind, url)]
+
     tl = _norm_lang_google(target_lang)
     results: List[str] = []
-    for chunk in _split_long_text(text, max_chars=3800):
-        res = await client.get(
-            base_url,
-            params={"client": "gtx", "sl": "auto", "tl": tl, "dt": "t", "q": chunk},
-            headers={"User-Agent": "Mozilla/5.0"},
-        )
-        if res.status_code != 200:
-            raise RuntimeError(f"Google 翻译请求失败 (HTTP {res.status_code})")
-        data = res.json()
-        if not isinstance(data, list) or not data or not isinstance(data[0], list):
-            raise RuntimeError("Google 翻译返回格式异常")
-        seg_text = "".join(str(seg[0]) for seg in data[0] if isinstance(seg, list) and seg and seg[0])
-        results.append(seg_text.strip())
+    for chunk in _split_long_text(text, max_chars=1400):
+        chunk_out: Optional[str] = None
+        last_err = ""
+        for kind, url in candidates:
+            params = (
+                {"client": "dict-chrome-ex", "sl": "auto", "tl": tl, "q": chunk}
+                if kind == "clients5"
+                else {"client": "gtx", "sl": "auto", "tl": tl, "dt": "t", "q": chunk}
+            )
+            for attempt in range(2):
+                try:
+                    res = await client.get(
+                        url,
+                        params=params,
+                        headers={"User-Agent": _BROWSER_UA},
+                    )
+                    if res.status_code != 200:
+                        last_err = f"HTTP {res.status_code}"
+                        break
+                    data = res.json()
+                    if kind == "clients5":
+                        parsed = _parse_google_clients5(data)
+                    else:
+                        if not isinstance(data, list) or not data or not isinstance(data[0], list):
+                            last_err = "返回格式异常"
+                            break
+                        parsed = "".join(
+                            str(seg[0]) for seg in data[0] if isinstance(seg, list) and seg and seg[0]
+                        ).strip()
+                    if parsed:
+                        chunk_out = parsed
+                        break
+                    last_err = "返回内容为空"
+                    break
+                except (httpx.ConnectError, httpx.TimeoutException, httpx.RemoteProtocolError) as exc:
+                    last_err = f"{type(exc).__name__}"
+                    if attempt == 0:
+                        continue
+                    break
+                except Exception as exc:
+                    last_err = str(exc)
+                    break
+            if chunk_out is not None:
+                break
+        if chunk_out is None:
+            raise RuntimeError(f"Google 翻译暂不可达（{last_err}）")
+        results.append(chunk_out)
     return " ".join(r for r in results if r).strip()
 
 
-async def _get_bing_edge_token(client: httpx.AsyncClient, force_refresh: bool = False) -> str:
+async def _get_bing_web_session(
+    client: httpx.AsyncClient,
+    host: str,
+    force_refresh: bool = False,
+) -> Dict[str, Any]:
     now = time.time()
-    if not force_refresh and _bing_jwt_cache["token"] and now < float(_bing_jwt_cache["exp"]):
-        return str(_bing_jwt_cache["token"])
-    res = await client.get(
-        "https://edge.microsoft.com/translate/auth",
-        headers={"User-Agent": "Mozilla/5.0"},
-    )
-    if res.status_code != 200 or not res.text.strip():
-        raise RuntimeError(f"获取 Bing 翻译临时令牌失败 (HTTP {res.status_code})")
-    token = res.text.strip()
-    _bing_jwt_cache["token"] = token
-    _bing_jwt_cache["exp"] = now + 480.0
-    return token
+    if (
+        not force_refresh
+        and _bing_web_cache["host"] == host
+        and _bing_web_cache["token"]
+        and _bing_web_cache["ig"]
+        and now < float(_bing_web_cache["exp"])
+    ):
+        _bing_web_cache["counter"] = int(_bing_web_cache["counter"]) + 1
+        return dict(_bing_web_cache)
+
+    last_err = ""
+    for attempt in range(2):
+        try:
+            page = await client.get(
+                f"{host}/translator",
+                headers={"User-Agent": _BROWSER_UA, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"},
+            )
+            if page.status_code != 200:
+                last_err = f"HTTP {page.status_code}"
+                continue
+            html = page.text
+            ig_m = re.search(r'IG:"([^"]+)"', html)
+            iid_m = re.search(r'data-iid="([^"]+)"', html)
+            abuse_m = re.search(
+                r'var\s+params_AbusePreventionHelper\s*=\s*\[(\d+),\s*"([^"]+)",\s*(\d+)\]',
+                html,
+            )
+            if not ig_m or not abuse_m:
+                last_err = "未能解析 Bing 翻译会话令牌"
+                continue
+            expiry_ms = int(abuse_m.group(3))
+            ttl = max(60.0, min(480.0, expiry_ms / 1000.0 - 30.0))
+            cookies = dict(getattr(page, "cookies", {}) or {})
+            _bing_web_cache.update(
+                {
+                    "host": host,
+                    "ig": ig_m.group(1),
+                    "iid": iid_m.group(1) if iid_m else "translator.5025",
+                    "key": abuse_m.group(1),
+                    "token": abuse_m.group(2),
+                    "cookies": cookies,
+                    "counter": 1,
+                    "exp": now + ttl,
+                }
+            )
+            return dict(_bing_web_cache)
+        except (httpx.ConnectError, httpx.TimeoutException, httpx.RemoteProtocolError) as exc:
+            last_err = type(exc).__name__
+            if attempt == 0:
+                continue
+    raise RuntimeError(f"初始化 Bing 翻译会话失败（{last_err}）")
 
 
 async def _translate_bing(
@@ -405,30 +524,76 @@ async def _translate_bing(
             data = res.json()
             results.append(data[0]["translations"][0]["text"].strip())
     else:
-        raw_base = (provider.get("base_url") or "").strip() or MT_DEFAULT_ENDPOINTS["bing_translate"]
-        url = raw_base.rstrip("/")
-        if "/translate" not in url:
-            url = f"{url}/translate"
-        token = await _get_bing_edge_token(client)
-        for chunk in _split_long_text(text, max_chars=4500):
-            res = await client.post(
-                url,
-                params={"from": "", "to": to_lang, "api-version": "3.0", "includeSentenceLength": "false"},
-                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", **custom_headers},
-                json=[{"Text": chunk}],
-            )
-            if res.status_code == 401:
-                token = await _get_bing_edge_token(client, force_refresh=True)
+        raw_base = (provider.get("base_url") or "").strip()
+        if (
+            not raw_base
+            or "api-edge.cognitive.microsofttranslator.com" in raw_base
+            or "www.bing.com" in raw_base
+            or "cn.bing.com" in raw_base
+        ):
+            host = "https://www.bing.com"
+        else:
+            host = raw_base.rstrip("/")
+            if host.endswith("/translator"):
+                host = host[: -len("/translator")]
+
+        for chunk in _split_long_text(text, max_chars=950):
+            translated_chunk: Optional[str] = None
+            last_err = ""
+            for attempt in range(2):
+                sess = await _get_bing_web_session(client, host, force_refresh=(attempt > 0))
+                if sess.get("cookies") and hasattr(client, "cookies"):
+                    client.cookies.update(sess["cookies"])
                 res = await client.post(
-                    url,
-                    params={"from": "", "to": to_lang, "api-version": "3.0", "includeSentenceLength": "false"},
-                    headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", **custom_headers},
-                    json=[{"Text": chunk}],
+                    f"{host}/ttranslatev3",
+                    params={
+                        "isVertical": "1",
+                        "IG": sess["ig"],
+                        "IID": f"{sess['iid']}.{sess['counter']}",
+                    },
+                    headers={
+                        "User-Agent": _BROWSER_UA,
+                        "Referer": f"{host}/translator",
+                        "Origin": host,
+                        **custom_headers,
+                    },
+                    data={
+                        "fromLang": "auto-detect",
+                        "to": to_lang,
+                        "text": chunk,
+                        "token": sess["token"],
+                        "key": sess["key"],
+                        "tryFetchingGenderDebiasedTranslations": "true",
+                    },
                 )
-            if res.status_code != 200:
-                raise RuntimeError(f"Bing 翻译请求失败 (HTTP {res.status_code})")
-            data = res.json()
-            results.append(data[0]["translations"][0]["text"].strip())
+                if res.status_code != 200:
+                    last_err = f"HTTP {res.status_code}"
+                    continue
+                raw_text = (res.text or "").strip()
+                if not raw_text:
+                    last_err = "Bing 返回空响应"
+                    continue
+                try:
+                    data = res.json()
+                except Exception:
+                    last_err = "Bing 返回非 JSON 内容"
+                    continue
+                if isinstance(data, dict) and data.get("statusCode"):
+                    last_err = f"Bing 错误 {data.get('statusCode')}"
+                    continue
+                if (
+                    isinstance(data, list)
+                    and data
+                    and isinstance(data[0], dict)
+                    and data[0].get("translations")
+                ):
+                    translated_chunk = str(data[0]["translations"][0].get("text") or "").strip()
+                    if translated_chunk:
+                        break
+                last_err = "Bing 返回格式异常"
+            if not translated_chunk:
+                raise RuntimeError(f"Bing 翻译暂不可达（{last_err}）")
+            results.append(translated_chunk)
     return " ".join(r for r in results if r).strip()
 
 
