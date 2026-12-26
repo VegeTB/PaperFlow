@@ -1,0 +1,20 @@
+services:
+  paperflow:
+    build: .
+    container_name: paperflow
+    restart: unless-stopped
+    # 默认仅绑定到本机 127.0.0.1，推荐前面挂 Caddy / Nginx 提供 HTTPS。
+    # 若仅在可信家庭局域网内访问，可在 .env 中设置 BIND_HOST=0.0.0.0。
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${PORT:-18100}:18100"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "18100"
+      DATA_DIR: "/app/data"
+      FRONTEND_DIST_DIR: "/app/frontend/dist"
+      SQLITE_JOURNAL_MODE: "${SQLITE_JOURNAL_MODE:-WAL}"
+    volumes:
+      - ./data:/app/data

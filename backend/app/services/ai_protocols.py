@@ -1,7 +1,7 @@
 import json
 import re
 import time
-from typing import Any, AsyncIterator, Dict, Optional, Tuple
+from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 from urllib.parse import quote
 
 import httpx
@@ -243,15 +243,157 @@ def extract_delta_from_sse_line(
     return text or None, None, None
 
 
-async def stream_completion(
+def _normalize_chat_messages(
+    messages: List[Dict[str, str]],
+    *,
+    merge_consecutive: bool = False,
+) -> List[Dict[str, str]]:
+    cleaned: List[Dict[str, str]] = []
+    for msg in messages:
+        role = "assistant" if msg.get("role") == "assistant" else "user"
+        content = str(msg.get("content") or "").strip()
+        if not content:
+            continue
+        if merge_consecutive and cleaned and cleaned[-1]["role"] == role:
+            cleaned[-1]["content"] = f"{cleaned[-1]['content']}\n\n{content}"
+        else:
+            cleaned.append({"role": role, "content": content})
+    if merge_consecutive and cleaned and cleaned[0]["role"] == "assistant":
+        cleaned.insert(0, {"role": "user", "content": "请参考以下历史对话上下文。"})
+    return cleaned
+
+
+def build_chat_protocol_request(
     provider: Dict[str, Any],
     system_prompt: str,
-    user_prompt: str,
-) -> AsyncIterator[str]:
+    messages: List[Dict[str, str]],
+    stream: bool,
+) -> Tuple[str, Dict[str, str], Dict[str, Any]]:
+    """Build native multi-turn chat requests across all 4 supported protocols."""
     protocol = provider.get("protocol", "openai_chat")
-    url, headers, body = build_protocol_request(provider, system_prompt, user_prompt, stream=True)
-    timeout = httpx.Timeout(connect=20.0, read=180.0, write=30.0, pool=15.0)
+    base = normalize_base_url(provider.get("base_url", ""))
+    api_key = (provider.get("api_key") or "").strip()
+    model = (provider.get("model") or "").strip()
+    custom_headers = _parse_custom_headers(provider.get("headers_json"))
 
+    temp_raw = provider.get("temperature")
+    temp: Optional[float] = None
+    if temp_raw is not None and temp_raw != "":
+        try:
+            temp = float(temp_raw)
+        except Exception:
+            temp = None
+
+    max_tokens_raw = provider.get("max_tokens")
+    max_tokens: Optional[int] = None
+    if max_tokens_raw is not None and max_tokens_raw != "":
+        try:
+            mt = int(max_tokens_raw)
+            if mt > 0:
+                max_tokens = mt
+        except Exception:
+            max_tokens = None
+
+    if protocol == "openai_responses":
+        norm = _normalize_chat_messages(messages, merge_consecutive=False)
+        url = base if re.search(r"/responses$", base, re.I) else f"{base}/responses"
+        body: Dict[str, Any] = {
+            "model": model,
+            "instructions": system_prompt,
+            "input": [{"role": m["role"], "content": m["content"]} for m in norm],
+            "stream": stream,
+        }
+        if temp is not None:
+            body["temperature"] = temp
+        if max_tokens is not None:
+            body["max_output_tokens"] = max_tokens
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        headers.update(custom_headers)
+        return url, headers, body
+
+    if protocol == "openai_chat":
+        norm = _normalize_chat_messages(messages, merge_consecutive=False)
+        url = base if re.search(r"/chat/completions$", base, re.I) else f"{base}/chat/completions"
+        out_messages: List[Dict[str, str]] = []
+        if system_prompt:
+            out_messages.append({"role": "system", "content": system_prompt})
+        out_messages.extend(norm)
+        body = {"model": model, "messages": out_messages, "stream": stream}
+        if temp is not None:
+            body["temperature"] = temp
+        if max_tokens is not None:
+            body["max_tokens"] = max_tokens
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        headers.update(custom_headers)
+        return url, headers, body
+
+    if protocol == "anthropic":
+        norm = _normalize_chat_messages(messages, merge_consecutive=True)
+        if re.search(r"/messages$", base, re.I):
+            url = base
+        elif re.search(r"/v\d+$", base, re.I):
+            url = f"{base}/messages"
+        else:
+            url = f"{base}/v1/messages"
+        body = {
+            "model": model,
+            "system": system_prompt,
+            "messages": norm,
+            "max_tokens": max_tokens or 4096,
+            "stream": stream,
+        }
+        if temp is not None:
+            body["temperature"] = temp
+        headers = {
+            "Content-Type": "application/json",
+            "anthropic-version": "2023-06-01",
+        }
+        if api_key:
+            headers["x-api-key"] = api_key
+        headers.update(custom_headers)
+        return url, headers, body
+
+    # gemini
+    norm = _normalize_chat_messages(messages, merge_consecutive=True)
+    gemini_base = base or "https://generativelanguage.googleapis.com/v1beta"
+    action = "streamGenerateContent?alt=sse" if stream else "generateContent"
+    url = f"{gemini_base}/models/{quote(model, safe='')}:{action}"
+    gen_cfg: Dict[str, Any] = {}
+    if temp is not None:
+        gen_cfg["temperature"] = temp
+    if max_tokens is not None:
+        gen_cfg["maxOutputTokens"] = max_tokens
+    body = {
+        "contents": [
+            {
+                "role": "model" if m["role"] == "assistant" else "user",
+                "parts": [{"text": m["content"]}],
+            }
+            for m in norm
+        ]
+    }
+    if system_prompt:
+        body["systemInstruction"] = {"parts": [{"text": system_prompt}]}
+    if gen_cfg:
+        body["generationConfig"] = gen_cfg
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["x-goog-api-key"] = api_key
+    headers.update(custom_headers)
+    return url, headers, body
+
+
+async def _stream_request(
+    protocol: str,
+    url: str,
+    headers: Dict[str, str],
+    body: Dict[str, Any],
+) -> AsyncIterator[str]:
+    timeout = httpx.Timeout(connect=20.0, read=180.0, write=30.0, pool=15.0)
     emitted_any = False
     completed_fallback = ""
 
@@ -294,6 +436,28 @@ async def stream_completion(
 
     if not emitted_any and completed_fallback:
         yield completed_fallback
+
+
+async def stream_completion(
+    provider: Dict[str, Any],
+    system_prompt: str,
+    user_prompt: str,
+) -> AsyncIterator[str]:
+    protocol = provider.get("protocol", "openai_chat")
+    url, headers, body = build_protocol_request(provider, system_prompt, user_prompt, stream=True)
+    async for chunk in _stream_request(protocol, url, headers, body):
+        yield chunk
+
+
+async def stream_chat_completion(
+    provider: Dict[str, Any],
+    system_prompt: str,
+    messages: List[Dict[str, str]],
+) -> AsyncIterator[str]:
+    protocol = provider.get("protocol", "openai_chat")
+    url, headers, body = build_chat_protocol_request(provider, system_prompt, messages, stream=True)
+    async for chunk in _stream_request(protocol, url, headers, body):
+        yield chunk
 
 
 async def complete_once(

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   BookText,
+  Bot,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -11,6 +12,7 @@ import {
   Download,
   FileCode2,
   FileText,
+  NotebookPen,
   Layers,
   Link2,
   Loader2,
@@ -24,7 +26,7 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import { api, streamSSE } from '../../api/client';
+import { api, streamSSE, type PdfMark } from '../../api/client';
 import {
   DEFAULT_READER_PREFS,
   type PageSummary,
@@ -41,7 +43,9 @@ import { SplitAlignedView } from './SplitAlignedView';
 import { FlowBilingualView } from './FlowBilingualView';
 import { PdfSyncView } from './PdfSyncView';
 import { ReaderSidebar, type SidebarTab } from './ReaderSidebar';
+import { SplitHandle } from '../SplitHandle';
 import { renderHighlightedText } from './highlightText';
+import type { CopilotContext, CopilotQuote } from '../CopilotDialog';
 
 const PREFS_KEY = 'paperflow_reader_prefs_v2';
 
@@ -58,8 +62,16 @@ function loadPrefs(): ReaderPreferences {
 interface ReaderViewProps {
   paper: Paper;
   providers: Provider[];
+  copilotOpen: boolean;
+  copilotStreaming: boolean;
   onBack: () => void;
   onOpenSettings: (tab?: 'providers' | 'glossary' | 'server') => void;
+  onOpenCopilot: (context: CopilotContext) => void;
+  onToggleCopilot: (context: CopilotContext) => void;
+  onSyncCopilotContext: (context: CopilotContext) => void;
+  onAskCopilotQuote: (quote: CopilotQuote, context?: CopilotContext) => void;
+  externalNoteInsert?: { id: number; paperId: string; markdown: string } | null;
+  onConsumeExternalNoteInsert?: () => void;
 }
 
 function looksLikeCrossPageBreak(
@@ -82,17 +94,28 @@ const FIELD_BADGES: Record<SearchMatch['field'], { label: string; cls: string }>
   translation: { label: '译文', cls: 'bg-emerald-100 text-emerald-700' },
   note: { label: '批注', cls: 'bg-amber-100 text-amber-800' },
   raw: { label: '未拆分原文', cls: 'bg-slate-200 text-slate-700' },
+  pdf_mark: { label: 'PDF 批注', cls: 'bg-violet-100 text-violet-700' },
 };
 
 export const ReaderView: React.FC<ReaderViewProps> = ({
   paper: initialPaper,
   providers,
+  copilotOpen,
+  copilotStreaming,
   onBack,
   onOpenSettings,
+  onToggleCopilot,
+  onSyncCopilotContext,
+  onAskCopilotQuote,
+  externalNoteInsert,
+  onConsumeExternalNoteInsert,
 }) => {
   const [paper, setPaper] = useState<Paper>(initialPaper);
   const [pagesSummary, setPagesSummary] = useState<PageSummary[]>([]);
   const [allParagraphs, setAllParagraphs] = useState<Paragraph[]>([]);
+  const [pdfMarks, setPdfMarks] = useState<PdfMark[]>([]);
+  const [focusedMark, setFocusedMark] = useState<{ id: string; nonce: number } | null>(null);
+  const focusMarkSeqRef = useRef(0);
   const [loadingDoc, setLoadingDoc] = useState(true);
 
   const [currentPage, setCurrentPage] = useState<number>(initialPaper.last_page || 1);
@@ -108,6 +131,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const [mergingPairKey, setMergingPairKey] = useState<string | null>(null);
 
   const [prefs, setPrefs] = useState<ReaderPreferences>(loadPrefs);
+  const [notesMode, setNotesMode] = useState(false);
+  const [noteDirty, setNoteDirty] = useState(false);
+  const noteReturnView = useRef<ReaderPreferences['viewMode']>('pdf_sync');
+  const [selectedSnippet, setSelectedSnippet] = useState<CopilotQuote | null>(null);
   const [showStylePanel, setShowStylePanel] = useState(false);
 
   // Lazy raw text preview cache per page (fetched on user click only)
@@ -118,6 +145,17 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   // Sidebar drawer (Outline | Thumbnails | Notes)
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('outline');
+  const [readerSidebarW, setReaderSidebarW] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem('paperflow_layout_reader_sidebar_w'));
+      if (Number.isFinite(v) && v >= 220 && v <= 440) return v;
+    } catch {}
+    return 288;
+  });
+
+  useEffect(() => {
+    try { localStorage.setItem('paperflow_layout_reader_sidebar_w', String(readerSidebarW)); } catch {}
+  }, [readerSidebarW]);
 
   // In-paper search state
   const [searchOpen, setSearchOpen] = useState(false);
@@ -203,6 +241,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     didInitialScrollRef.current = false;
     setLoadingDoc(true);
     void api.updatePaper(initialPaper.id, { mark_opened: true }).then(setPaper).catch(() => undefined);
+    void api.listPdfMarks(initialPaper.id).then(setPdfMarks).catch(() => setPdfMarks([]));
     void refreshSummariesAndParagraphs().finally(() => setLoadingDoc(false));
     void api
       .getLatestJob(initialPaper.id)
@@ -279,6 +318,53 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
   const totalPages = Math.max(1, paper.page_count || pagesSummary.length || 1);
 
+  // Keep docked Copilot context synchronized with the active paper and page
+  useEffect(() => {
+    onSyncCopilotContext({
+      label: `${paper.title} · 第 ${currentPage} 页`,
+      paperId: paper.id,
+      paperTitle: paper.title,
+      page: currentPage,
+      totalPages,
+    });
+  }, [paper.id, paper.title, currentPage, totalPages, onSyncCopilotContext]);
+
+  // Capture text selection inside Split/Flow reading panes so user can send it directly to Copilot
+  useEffect(() => {
+    if (prefs.viewMode === 'pdf_sync') {
+      setSelectedSnippet(null);
+      return;
+    }
+    const onSelChange = () => {
+      const sel = window.getSelection();
+      const raw = sel?.toString().trim() || '';
+      if (!sel?.rangeCount || sel.isCollapsed || raw.length < 2) {
+        setSelectedSnippet(null);
+        return;
+      }
+      const root = scrollContainerRef.current;
+      const node = sel.getRangeAt(0).startContainer;
+      const el = node instanceof Element ? node : node.parentElement;
+      if (!root || !el || !root.contains(el)) {
+        setSelectedSnippet(null);
+        return;
+      }
+      const paraEl = el.closest<HTMLElement>('[data-paragraph-id]');
+      const sectionEl = el.closest<HTMLElement>('[data-page-section]');
+      const pg = Number(sectionEl?.dataset.pageSection) || currentPageRef.current;
+      if (paraEl || sectionEl) {
+        setSelectedSnippet({
+          text: raw.slice(0, 8000),
+          page: pg,
+          sourceKind: 'paragraph',
+          paperTitle: paper.title,
+        });
+      }
+    };
+    document.addEventListener('selectionchange', onSelChange);
+    return () => document.removeEventListener('selectionchange', onSelChange);
+  }, [prefs.viewMode, paper.title]);
+
   // Track currentPage smoothly during infinite scroll via monotonic reading anchor line
   useEffect(() => {
     if (loadingDoc || prefs.viewMode === 'pdf_sync') return;
@@ -293,6 +379,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     const detectPage = () => {
       rafId = 0;
       if (Date.now() < ignoreObserverUntilRef.current) return;
+      if (root.clientHeight === 0 || root.clientWidth === 0) return;
       const rootRect = root.getBoundingClientRect();
       const anchorY = rootRect.top + Math.min(120, rootRect.height * 0.22);
       const nodes = root.querySelectorAll<HTMLElement>('[data-page-section]');
@@ -526,17 +613,31 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     };
   }, [paper.id, searchQuery, searchScope, searchOpen]);
 
+  const jumpToPdfMark = useCallback(
+    (mark: { id: string; page: number }) => {
+      if (prefs.viewMode !== 'pdf_sync') {
+        updatePrefs({ viewMode: 'pdf_sync' });
+      }
+      jumpToPage(mark.page);
+      setFocusedMark({ id: mark.id, nonce: ++focusMarkSeqRef.current });
+      if (window.innerWidth < 1024) setSidebarOpen(false);
+    },
+    [prefs.viewMode, updatePrefs, jumpToPage]
+  );
+
   const jumpToSearchMatch = useCallback(
     (match: SearchMatch, idx: number) => {
       setSearchIdx(idx);
       setShowSearchDropdown(false);
-      if (match.paragraph_id) {
+      if (match.field === 'pdf_mark' && match.mark_id) {
+        jumpToPdfMark({ id: match.mark_id, page: match.page });
+      } else if (match.paragraph_id) {
         jumpToParagraph(match.page, match.paragraph_id);
       } else {
         jumpToPage(match.page);
       }
     },
-    [jumpToParagraph, jumpToPage]
+    [jumpToPdfMark, jumpToParagraph, jumpToPage]
   );
 
   const stepSearchMatch = (dir: 1 | -1) => {
@@ -815,6 +916,38 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         ? 'reader-theme-dark'
         : 'reader-theme-light';
 
+  useEffect(() => {
+    if (!noteDirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [noteDirty]);
+
+  const canLeaveNote = () => !noteDirty || window.confirm('笔记尚未保存。放弃本次修改？');
+  const switchView = (viewMode: ReaderPreferences['viewMode']) => {
+    if (!canLeaveNote()) return;
+    setNoteDirty(false);
+    setNotesMode(false);
+    updatePrefs({ viewMode });
+  };
+  const toggleNotes = () => {
+    if (notesMode) { switchView(noteReturnView.current); return; }
+    noteReturnView.current = prefs.viewMode;
+    updatePrefs({ viewMode: 'pdf_sync' });
+    setSidebarOpen(false);
+    setNotesMode(true);
+  };
+
+  useEffect(() => {
+    if (!externalNoteInsert || externalNoteInsert.paperId !== paper.id) return;
+    if (!notesMode) {
+      noteReturnView.current = prefs.viewMode;
+      updatePrefs({ viewMode: 'pdf_sync' });
+      setSidebarOpen(false);
+      setNotesMode(true);
+    }
+  }, [externalNoteInsert, paper.id, notesMode, prefs.viewMode, updatePrefs]);
+
   return (
     <div className={`${themeClass} flex h-full w-full flex-col bg-[var(--r-bg)] text-[var(--r-text)]`}>
       {/* Top Header */}
@@ -823,6 +956,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           <button
             type="button"
             onClick={() => {
+              if (!canLeaveNote()) return;
               stopAi();
               onBack();
             }}
@@ -834,6 +968,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
           <button
             type="button"
+            aria-label="目录与批注索引"
             onClick={() => setSidebarOpen((v) => !v)}
             className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition ${
               sidebarOpen
@@ -865,6 +1000,33 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            title={copilotOpen ? '收起 Copilot' : '打开 Copilot'}
+            aria-label="打开 Copilot"
+            aria-pressed={copilotOpen}
+            onClick={() =>
+              onToggleCopilot({
+                label: `${paper.title} · 第 ${currentPage} 页`,
+                paperId: paper.id,
+                paperTitle: paper.title,
+                page: currentPage,
+                totalPages,
+              })
+            }
+            className={`relative inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition ${
+              copilotOpen
+                ? 'bg-teal-600 text-white shadow-2xs'
+                : 'text-teal-700 hover:bg-teal-50'
+            }`}
+          >
+            <Bot size={15} />
+            <span className="hidden xl:inline">Copilot</span>
+            {copilotStreaming && !copilotOpen && (
+              <span className="h-2 w-2 animate-pulse rounded-full bg-amber-400" title="回复生成中" />
+            )}
+          </button>
+          <button type="button" title="整理笔记" aria-label="整理笔记" aria-pressed={notesMode} onClick={toggleNotes} className={`inline-flex items-center gap-1 rounded px-2 py-1.5 text-xs ${notesMode ? 'bg-teal-100 text-teal-900' : 'hover:bg-black/5'}`}><NotebookPen size={16} /><span className="hidden md:inline">整理笔记</span></button>
           {/* In-paper search trigger */}
           <button
             type="button"
@@ -890,7 +1052,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           <div className="flex rounded-lg bg-black/[0.05] p-0.5 text-[11px]">
             <button
               type="button"
-              onClick={() => updatePrefs({ viewMode: 'split' })}
+              onClick={() => switchView('split')}
               className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium ${
                 prefs.viewMode === 'split'
                   ? 'bg-[var(--r-paper)] text-[var(--r-accent)] shadow-2xs'
@@ -903,7 +1065,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => updatePrefs({ viewMode: 'flow' })}
+              onClick={() => switchView('flow')}
               className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium ${
                 prefs.viewMode === 'flow'
                   ? 'bg-[var(--r-paper)] text-[var(--r-accent)] shadow-2xs'
@@ -916,7 +1078,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => updatePrefs({ viewMode: 'pdf_sync' })}
+              onClick={() => switchView('pdf_sync')}
               className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium ${
                 prefs.viewMode === 'pdf_sync'
                   ? 'bg-[var(--r-paper)] text-[var(--r-accent)] shadow-2xs'
@@ -1322,6 +1484,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           hasPdf={Boolean(paper.has_pdf)}
           pagesSummary={pagesSummary}
           allParagraphs={allParagraphs}
+          pdfMarks={pdfMarks}
           onTabChange={setSidebarTab}
           onClose={() => setSidebarOpen(false)}
           onJumpToPage={(pg) => {
@@ -1329,11 +1492,23 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             if (window.innerWidth < 1024) setSidebarOpen(false);
           }}
           onJumpToParagraph={jumpToParagraph}
+          onJumpToPdfMark={jumpToPdfMark}
+          width={readerSidebarW}
         />
+        {sidebarOpen && (
+          <SplitHandle
+            orientation="vertical"
+            className="hidden lg:block"
+            title="拖动调整目录侧栏宽度（双击恢复默认）"
+            onResize={(dx) => setReaderSidebarW((w) => Math.max(220, Math.min(440, w + dx)))}
+            onReset={() => setReaderSidebarW(288)}
+          />
+        )}
 
         {prefs.viewMode === 'pdf_sync' ? (
           <PdfSyncView
             paperId={paper.id}
+            paperTitle={paper.title}
             pageCount={totalPages}
             currentPage={currentPage}
             paragraphs={currentParas}
@@ -1345,15 +1520,35 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             searchQuery={activeSearchHighlight}
             highlightedParaId={highlightedParaId}
             pageJumpNonce={pageJumpNonce}
+            marks={pdfMarks}
+            onMarksChange={setPdfMarks}
+            focusedMark={focusedMark}
             onPageChange={(pg, fromScroll) => jumpToPage(pg, fromScroll)}
             onTranslate={handleTranslateOne}
             onUpdateParagraph={handleUpdateParagraph}
             onTriggerAiPage={() => void handleAiSplitPage('split_and_translate', currentPage)}
+            notesMode={notesMode}
+            externalNoteInsert={
+              externalNoteInsert && externalNoteInsert.paperId === paper.id
+                ? { id: externalNoteInsert.id, markdown: externalNoteInsert.markdown }
+                : null
+            }
+            onConsumeExternalNoteInsert={onConsumeExternalNoteInsert}
+            onNoteDirty={setNoteDirty}
+            onAskCopilot={(q) =>
+              onAskCopilotQuote(q, {
+                label: `${paper.title} · 第 ${currentPage} 页`,
+                paperId: paper.id,
+                paperTitle: paper.title,
+                page: currentPage,
+                totalPages,
+              })
+            }
           />
         ) : (
           <div
             ref={scrollContainerRef}
-            className="min-w-0 flex-1 overflow-y-auto px-3 py-5 sm:px-6 safe-bottom"
+            className="relative min-w-0 flex-1 overflow-y-auto px-3 py-5 sm:px-6 safe-bottom"
           >
             {loadingDoc ? (
               <div className="flex h-64 items-center justify-center gap-2 text-sm text-[var(--r-muted)]">
@@ -1501,6 +1696,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                       ) : prefs.viewMode === 'split' ? (
                         <SplitAlignedView
                           paperId={paper.id}
+                          paperTitle={paper.title}
                           paragraphs={paras}
                           prefs={prefs}
                           providers={providers}
@@ -1510,10 +1706,20 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                           highlightedParaId={highlightedParaId}
                           onTranslate={handleTranslateOne}
                           onUpdateParagraph={handleUpdateParagraph}
+                          onAskCopilot={(q) =>
+                            onAskCopilotQuote(q, {
+                              label: `${paper.title} · 第 ${q.page || currentPage} 页`,
+                              paperId: paper.id,
+                              paperTitle: paper.title,
+                              page: q.page || currentPage,
+                              totalPages,
+                            })
+                          }
                         />
                       ) : (
                         <FlowBilingualView
                           paperId={paper.id}
+                          paperTitle={paper.title}
                           paragraphs={paras}
                           prefs={prefs}
                           providers={providers}
@@ -1523,6 +1729,15 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                           highlightedParaId={highlightedParaId}
                           onTranslate={handleTranslateOne}
                           onUpdateParagraph={handleUpdateParagraph}
+                          onAskCopilot={(q) =>
+                            onAskCopilotQuote(q, {
+                              label: `${paper.title} · 第 ${q.page || currentPage} 页`,
+                              paperId: paper.id,
+                              paperTitle: paper.title,
+                              page: q.page || currentPage,
+                              totalPages,
+                            })
+                          }
                         />
                       )}
                     </section>
@@ -1532,6 +1747,30 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 <div className="py-6 text-center text-xs text-[var(--r-muted)]">
                   — 已到达文献末尾（共 {totalPages} 页）—
                 </div>
+              </div>
+            )}
+
+            {selectedSnippet && (
+              <div className="sticky bottom-3 z-20 flex justify-end pointer-events-none">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onAskCopilotQuote(selectedSnippet, {
+                      label: `${paper.title} · 第 ${selectedSnippet.page || currentPage} 页`,
+                      paperId: paper.id,
+                      paperTitle: paper.title,
+                      page: selectedSnippet.page || currentPage,
+                      totalPages,
+                    });
+                    window.getSelection()?.removeAllRanges();
+                    setSelectedSnippet(null);
+                  }}
+                  className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-teal-600 px-3.5 py-2 text-xs font-medium text-white shadow-lg transition hover:bg-teal-700"
+                >
+                  <Bot size={14} />
+                  问 Copilot（已选 P{selectedSnippet.page || currentPage}）
+                </button>
               </div>
             )}
           </div>

@@ -33,6 +33,7 @@ interface SidebarProps {
   onDeleteFolder: (id: string) => Promise<void>;
   onOpenSettings: () => void;
   onCloseMobile?: () => void;
+  width?: number;
 }
 
 const FOLDER_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4'];
@@ -53,6 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onDeleteFolder,
   onOpenSettings,
   onCloseMobile,
+  width,
 }) => {
   const [addingFolder, setAddingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
@@ -74,7 +76,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }`;
 
   return (
-    <aside className="flex h-full w-60 flex-col border-r border-slate-200 bg-slate-50/80 safe-top safe-bottom">
+    <aside
+      style={width ? { width: `${width}px` } : undefined}
+      className={`flex h-full ${width ? '' : 'w-60'} shrink-0 flex-col border-r border-slate-200 bg-slate-50/80 safe-top safe-bottom`}
+    >
       <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">

@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bookmark,
+  Bot,
   Check,
   ChevronDown,
   Copy,
@@ -14,9 +15,13 @@ import {
 import { streamSSE } from '../../api/client';
 import type { Paragraph, Provider, ReaderPreferences } from '../../types';
 import { renderHighlightedText } from './highlightText';
+import { SplitHandle } from '../SplitHandle';
+
+import type { CopilotQuote } from '../CopilotDialog';
 
 interface SplitRowProps {
   paperId: string;
+  paperTitle?: string;
   paragraph: Paragraph;
   prefs: ReaderPreferences;
   providers: Provider[];
@@ -31,10 +36,12 @@ interface SplitRowProps {
     paragraphId: string,
     payload: Partial<{ note: string; is_bookmarked: boolean }>
   ) => Promise<void>;
+  onAskCopilot?: (quote: CopilotQuote) => void;
 }
 
 const SplitRow: React.FC<SplitRowProps> = ({
   paperId,
+  paperTitle,
   paragraph,
   prefs,
   providers,
@@ -46,6 +53,7 @@ const SplitRow: React.FC<SplitRowProps> = ({
   highlighted,
   onTranslate,
   onUpdateParagraph,
+  onAskCopilot,
 }) => {
   const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -113,7 +121,7 @@ const SplitRow: React.FC<SplitRowProps> = ({
   const gridCols =
     prefs.displayMode === 'original' || prefs.displayMode === 'translation'
       ? 'grid-cols-1'
-      : 'grid-cols-1 md:grid-cols-2';
+      : 'grid-cols-1 md:grid-cols-[var(--pf-split-cols,1fr_1fr)]';
 
   return (
     <div
@@ -254,6 +262,25 @@ const SplitRow: React.FC<SplitRowProps> = ({
         <button type="button" onClick={() => void handleExplain()} className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-black/5 hover:text-indigo-600">
           <Sparkles className="h-3 w-3" />解读
         </button>
+        {onAskCopilot && (
+          <button
+            type="button"
+            onClick={() => {
+              const snippet = paragraph.translated_text
+                ? `${paragraph.source_text}\n译文：${paragraph.translated_text}`
+                : paragraph.source_text;
+              onAskCopilot({
+                text: snippet.slice(0, 8000),
+                page: paragraph.page,
+                sourceKind: 'paragraph',
+                paperTitle,
+              });
+            }}
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-teal-700 hover:bg-teal-50"
+          >
+            <Bot className="h-3 w-3" />问 Copilot
+          </button>
+        )}
         <button type="button" onClick={() => void handleCopy()} className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-black/5">
           {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
           {copied ? '已复制' : '复制'}
@@ -275,6 +302,7 @@ const SplitRow: React.FC<SplitRowProps> = ({
 
 interface SplitAlignedViewProps {
   paperId: string;
+  paperTitle?: string;
   paragraphs: Paragraph[];
   prefs: ReaderPreferences;
   providers: Provider[];
@@ -287,10 +315,12 @@ interface SplitAlignedViewProps {
     paragraphId: string,
     payload: Partial<{ note: string; is_bookmarked: boolean }>
   ) => Promise<void>;
+  onAskCopilot?: (quote: CopilotQuote) => void;
 }
 
 export const SplitAlignedView: React.FC<SplitAlignedViewProps> = ({
   paperId,
+  paperTitle,
   paragraphs,
   prefs,
   providers,
@@ -300,13 +330,46 @@ export const SplitAlignedView: React.FC<SplitAlignedViewProps> = ({
   highlightedParaId,
   onTranslate,
   onUpdateParagraph,
+  onAskCopilot,
 }) => {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [leftPct, setLeftPct] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem('paperflow_layout_split_ratio'));
+      if (Number.isFinite(v) && v >= 28 && v <= 72) return v;
+    } catch {}
+    return 50;
+  });
+
+  useEffect(() => {
+    try { localStorage.setItem('paperflow_layout_split_ratio', String(leftPct)); } catch {}
+  }, [leftPct]);
+
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-3">
+    <div
+      ref={rootRef}
+      style={{ ['--pf-split-cols' as string]: `${leftPct}% ${100 - leftPct}%` }}
+      className="mx-auto w-full max-w-6xl space-y-3"
+    >
       {prefs.displayMode === 'bilingual' && (
-        <div className="hidden grid-cols-2 px-2 text-[11px] font-semibold text-[var(--r-muted)] md:grid">
-          <span>原文（AI 按阅读顺序重组）</span>
-          <span className="pl-3">中文译文（1:1 对应对齐）</span>
+        <div className="hidden items-center px-2 text-[11px] font-semibold text-[var(--r-muted)] md:flex">
+          <span style={{ width: `${leftPct}%` }} className="shrink-0 truncate pr-2">
+            原文（AI 按阅读顺序重组 · {Math.round(leftPct)}%）
+          </span>
+          <SplitHandle
+            orientation="vertical"
+            className="h-4"
+            title="拖动调整原文 / 译文分屏比例（双击恢复 50:50）"
+            onResize={(dx) => {
+              const totalW = rootRef.current?.clientWidth || 900;
+              const deltaPct = (dx / totalW) * 100;
+              setLeftPct((p) => Math.max(28, Math.min(72, Number((p + deltaPct).toFixed(1)))));
+            }}
+            onReset={() => setLeftPct(50)}
+          />
+          <span className="min-w-0 flex-1 truncate pl-2">
+            中文译文（1:1 对应对齐 · {Math.round(100 - leftPct)}%）
+          </span>
         </div>
       )}
       {paragraphs.map((p) => {
@@ -315,6 +378,7 @@ export const SplitAlignedView: React.FC<SplitAlignedViewProps> = ({
           <SplitRow
             key={p.id}
             paperId={paperId}
+            paperTitle={paperTitle}
             paragraph={p}
             prefs={prefs}
             providers={providers}
@@ -326,6 +390,7 @@ export const SplitAlignedView: React.FC<SplitAlignedViewProps> = ({
             highlighted={highlightedParaId === p.id}
             onTranslate={onTranslate}
             onUpdateParagraph={onUpdateParagraph}
+            onAskCopilot={onAskCopilot}
           />
         );
       })}

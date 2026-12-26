@@ -157,13 +157,15 @@ export interface GlossaryItem {
 }
 
 export type SearchScope = 'all' | 'text' | 'notes';
+export type PdfMarkColor = 'amber' | 'emerald' | 'sky' | 'rose' | 'violet';
 
 export interface SearchMatch {
   id: string;
   page: number;
   paragraph_id: string;
+  mark_id?: string;
   idx: number;
-  field: 'source' | 'translation' | 'note' | 'raw';
+  field: 'source' | 'translation' | 'note' | 'raw' | 'pdf_mark';
   snippet: string;
 }
 
@@ -195,3 +197,43 @@ export const DEFAULT_READER_PREFS: ReaderPreferences = {
   skipReferences: true,
   viewMode: 'split',
 };
+
+export interface CopilotRelatedPaper {
+  id: string;
+  title: string;
+}
+
+export interface CopilotQuoteData {
+  text: string;
+  page?: number;
+  sourceKind?: 'pdf' | 'source' | 'translation' | 'paragraph';
+  paperTitle?: string;
+}
+
+export interface CopilotStoredMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  contextBadge?: string;
+  modelBadge?: string;
+  quote?: CopilotQuoteData;
+  paperId?: string;
+  paperTitle?: string;
+  createdAt?: string;
+}
+
+export interface CopilotSessionSummary {
+  id: string;
+  title: string;
+  isPinned: boolean;
+  lastProviderId: string;
+  relatedPapers: CopilotRelatedPaper[];
+  messageCount: number;
+  preview: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CopilotSessionDetail extends CopilotSessionSummary {
+  messages: CopilotStoredMessage[];
+}

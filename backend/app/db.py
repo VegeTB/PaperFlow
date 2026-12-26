@@ -3,7 +3,7 @@ import threading
 from contextlib import contextmanager
 from typing import Dict, Iterator
 
-from .config import DB_PATH, ensure_dirs
+from .config import DB_PATH, SQLITE_JOURNAL_MODE, ensure_dirs
 
 _local = threading.local()
 _init_lock = threading.Lock()
@@ -16,7 +16,7 @@ def get_connection() -> sqlite3.Connection:
     if conn is None:
         conn = sqlite3.connect(str(DB_PATH), check_same_thread=False, timeout=15.0)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute(f"PRAGMA journal_mode={SQLITE_JOURNAL_MODE};")
         conn.execute("PRAGMA busy_timeout=15000;")
         conn.execute("PRAGMA foreign_keys=ON;")
         _local.conn = conn
@@ -127,6 +127,56 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_paragraphs_paper_page
               ON paragraphs(paper_id, page, idx);
 
+            CREATE TABLE IF NOT EXISTS pdf_marks (
+              id TEXT PRIMARY KEY,
+              paper_id TEXT NOT NULL,
+              page INTEGER NOT NULL,
+              kind TEXT NOT NULL,
+              color TEXT NOT NULL DEFAULT 'amber',
+              quote TEXT NOT NULL,
+              note TEXT NOT NULL,
+              rects_json TEXT NOT NULL,
+              FOREIGN KEY (paper_id, page) REFERENCES paper_pages(paper_id, page) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_pdf_marks_page ON pdf_marks(paper_id, page);
+
+            CREATE TABLE IF NOT EXISTS study_notes (
+              paper_id TEXT PRIMARY KEY REFERENCES papers(id) ON DELETE CASCADE,
+              document_json TEXT NOT NULL,
+              revision INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS copilot_sessions (
+              id TEXT PRIMARY KEY,
+              title TEXT NOT NULL,
+              is_pinned INTEGER DEFAULT 0,
+              last_provider_id TEXT DEFAULT '',
+              related_papers_json TEXT DEFAULT '[]',
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_copilot_sessions_updated
+              ON copilot_sessions(is_pinned DESC, updated_at DESC);
+
+            CREATE TABLE IF NOT EXISTS copilot_messages (
+              id TEXT PRIMARY KEY,
+              session_id TEXT NOT NULL,
+              seq INTEGER NOT NULL,
+              role TEXT NOT NULL,
+              content TEXT NOT NULL,
+              context_badge TEXT DEFAULT '',
+              model_badge TEXT DEFAULT '',
+              quote_json TEXT DEFAULT '',
+              paper_id TEXT DEFAULT '',
+              paper_title TEXT DEFAULT '',
+              created_at TEXT NOT NULL,
+              FOREIGN KEY (session_id) REFERENCES copilot_sessions(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_copilot_messages_session_seq
+              ON copilot_messages(session_id, seq ASC);
+
             CREATE TABLE IF NOT EXISTS providers (
               id TEXT PRIMARY KEY,
               name TEXT NOT NULL,
@@ -189,6 +239,10 @@ def init_db() -> None:
         conn.execute(
             "INSERT OR IGNORE INTO settings (key, value) VALUES ('custom_prompt', '')"
         )
+        # Idempotent migration for existing databases missing pdf_marks.color
+        mark_cols = {r["name"] for r in conn.execute("PRAGMA table_info(pdf_marks)").fetchall()}
+        if "color" not in mark_cols:
+            conn.execute("ALTER TABLE pdf_marks ADD COLUMN color TEXT NOT NULL DEFAULT 'amber'")
         # Mark stale running jobs left over from a previous server restart as interrupted
         from datetime import datetime, timezone
         now_iso = datetime.now(timezone.utc).isoformat()
@@ -220,3 +274,24 @@ def set_setting(key: str, value: str) -> None:
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (key, value),
         )
+
+
+def checkpoint_and_close() -> None:
+    conn = getattr(_local, "conn", None)
+    if conn is not None:
+        try:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        except Exception:
+            pass
+        try:
+            conn.close()
+        except Exception:
+            pass
+        _local.conn = None
+    elif DB_PATH.exists():
+        try:
+            c = sqlite3.connect(str(DB_PATH), timeout=5.0)
+            c.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            c.close()
+        except Exception:
+            pass

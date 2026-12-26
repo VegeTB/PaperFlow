@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Server, AlertCircle } from 'lucide-react';
 import {
   DEFAULT_APK_SERVER_URL,
@@ -13,6 +13,21 @@ import { AuthGate } from './components/AuthGate';
 import { LibraryView } from './components/Library/LibraryView';
 import { ReaderView } from './components/Reader/ReaderView';
 import { SettingsModal, type SettingsTab } from './components/Settings/SettingsModal';
+import {
+  CopilotDialog,
+  type CopilotContext,
+  type CopilotQuote,
+} from './components/CopilotDialog';
+import { SplitHandle } from './components/SplitHandle';
+
+const LS_COPILOT_W = 'paperflow_layout_copilot_w';
+function loadCopilotW(): number {
+  try {
+    const v = Number(localStorage.getItem(LS_COPILOT_W));
+    if (Number.isFinite(v) && v >= 280 && v <= 680) return v;
+  } catch {}
+  return 380;
+}
 
 export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
@@ -24,6 +39,23 @@ export default function App() {
   const [activePaper, setActivePaper] = useState<Paper | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('providers');
+
+  // Persistent non-blocking docked Copilot state (shared across Library & all Papers)
+  const [copilotOpen, setCopilotOpen] = useState(false);
+  const [copilotContext, setCopilotContext] = useState<CopilotContext | null>(null);
+  const [pendingQuote, setPendingQuote] = useState<CopilotQuote | null>(null);
+  const [copilotStreaming, setCopilotStreaming] = useState(false);
+  const [copilotWidth, setCopilotWidth] = useState<number>(() => loadCopilotW());
+  const noteInsertSeqRef = useRef(0);
+  const [pendingNoteInsert, setPendingNoteInsert] = useState<{
+    id: number;
+    paperId: string;
+    markdown: string;
+  } | null>(null);
+
+  useEffect(() => {
+    try { localStorage.setItem(LS_COPILOT_W, String(copilotWidth)); } catch {}
+  }, [copilotWidth]);
 
   const refreshProviders = useCallback(async () => {
     try {
@@ -64,6 +96,22 @@ export default function App() {
     setSettingsTab(tab);
     setSettingsOpen(true);
   };
+
+  const handleOpenCopilot = useCallback((ctx: CopilotContext) => {
+    setCopilotContext(ctx);
+    setCopilotOpen(true);
+  }, []);
+
+  const handleToggleCopilot = useCallback((ctx: CopilotContext) => {
+    setCopilotContext(ctx);
+    setCopilotOpen((prev) => !prev);
+  }, []);
+
+  const handleAskCopilotQuote = useCallback((quote: CopilotQuote, ctx?: CopilotContext) => {
+    if (ctx) setCopilotContext(ctx);
+    setPendingQuote(quote);
+    setCopilotOpen(true);
+  }, []);
 
   if (!authChecked) {
     return (
@@ -129,20 +177,78 @@ export default function App() {
 
   return (
     <>
-      {activePaper ? (
-        <ReaderView
-          paper={activePaper}
+      <div className="flex h-full w-full overflow-hidden">
+        <div className="flex h-full min-w-0 flex-1 overflow-hidden">
+          {activePaper ? (
+            <ReaderView
+              paper={activePaper}
+              providers={providers}
+              copilotOpen={copilotOpen}
+              copilotStreaming={copilotStreaming}
+              onBack={() => {
+                setPendingNoteInsert(null);
+                setActivePaper(null);
+              }}
+              onOpenSettings={openSettings}
+              onOpenCopilot={handleOpenCopilot}
+              onToggleCopilot={handleToggleCopilot}
+              onSyncCopilotContext={setCopilotContext}
+              onAskCopilotQuote={handleAskCopilotQuote}
+              externalNoteInsert={pendingNoteInsert}
+              onConsumeExternalNoteInsert={() => setPendingNoteInsert(null)}
+            />
+          ) : (
+            <LibraryView
+              providers={providers}
+              copilotOpen={copilotOpen}
+              copilotStreaming={copilotStreaming}
+              onOpenReader={(paper) => {
+                setPendingNoteInsert(null);
+                setActivePaper(paper);
+              }}
+              onOpenSettings={() => openSettings('providers')}
+              onOpenCopilot={handleOpenCopilot}
+              onToggleCopilot={handleToggleCopilot}
+              onSyncCopilotContext={setCopilotContext}
+            />
+          )}
+        </div>
+
+        {copilotOpen && (
+          <SplitHandle
+            orientation="vertical"
+            className="hidden lg:block"
+            title="拖动调整 Copilot 宽度（双击恢复默认）"
+            onResize={(dx) =>
+              setCopilotWidth((w) => Math.max(280, Math.min(680, w - dx)))
+            }
+            onReset={() => setCopilotWidth(380)}
+          />
+        )}
+
+        <CopilotDialog
+          open={copilotOpen}
+          width={copilotWidth}
+          context={copilotContext}
           providers={providers}
-          onBack={() => setActivePaper(null)}
-          onOpenSettings={openSettings}
+          pendingQuote={pendingQuote}
+          onClearPendingQuote={() => setPendingQuote(null)}
+          onRestorePendingQuote={setPendingQuote}
+          onInsertReplyToNote={
+            activePaper
+              ? (markdown) =>
+                  setPendingNoteInsert({
+                    id: ++noteInsertSeqRef.current,
+                    paperId: activePaper.id,
+                    markdown,
+                  })
+              : undefined
+          }
+          onClose={() => setCopilotOpen(false)}
+          onSettings={() => openSettings('providers')}
+          onStreamingChange={setCopilotStreaming}
         />
-      ) : (
-        <LibraryView
-          providers={providers}
-          onOpenReader={(paper) => setActivePaper(paper)}
-          onOpenSettings={() => openSettings('providers')}
-        />
-      )}
+      </div>
 
       <SettingsModal
         open={settingsOpen}
@@ -154,6 +260,9 @@ export default function App() {
         onLoggedOut={() => {
           setSettingsOpen(false);
           setActivePaper(null);
+          setCopilotOpen(false);
+          setPendingQuote(null);
+          setPendingNoteInsert(null);
           setNeedsAuth(true);
         }}
       />

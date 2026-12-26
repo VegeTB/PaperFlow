@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   BookOpen,
+  Bot,
   CheckSquare,
   CloudDownload,
   FilePlus2,
@@ -35,6 +36,9 @@ interface PaperListProps {
   onSortChange: (sort: string) => void;
   onSelectPaper: (paper: Paper) => void;
   onOpenReader: (paper: Paper) => void;
+  onOpenCopilot: () => void;
+  copilotOpen?: boolean;
+  copilotStreaming?: boolean;
   onToggleStar: (paper: Paper) => void;
   onUploadFiles: (files: FileList | File[]) => Promise<void>;
   onImportRis: (params: { file?: File; risText?: string; folderId?: string }) => Promise<void>;
@@ -69,6 +73,9 @@ export const PaperList: React.FC<PaperListProps> = ({
   onSortChange,
   onSelectPaper,
   onOpenReader,
+  onOpenCopilot,
+  copilotOpen = false,
+  copilotStreaming = false,
   onToggleStar,
   onUploadFiles,
   onImportRis,
@@ -199,6 +206,24 @@ export const PaperList: React.FC<PaperListProps> = ({
               <Menu className="h-5 w-5" />
             </button>
             <h1 className="truncate text-base font-semibold text-slate-900">{heading}</h1>
+            <button
+              type="button"
+              aria-label="打开 Copilot"
+              aria-pressed={copilotOpen}
+              title={copilotOpen ? '收起 Copilot' : '打开 Copilot'}
+              onClick={onOpenCopilot}
+              className={`relative inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
+                copilotOpen
+                  ? 'bg-teal-600 text-white shadow-2xs'
+                  : 'text-teal-700 hover:bg-teal-50'
+              }`}
+            >
+              <Bot size={15} />
+              <span className="hidden sm:inline">Copilot</span>
+              {copilotStreaming && !copilotOpen && (
+                <span className="h-2 w-2 animate-pulse rounded-full bg-amber-400" title="回复生成中" />
+              )}
+            </button>
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
               {papers.length}
             </span>

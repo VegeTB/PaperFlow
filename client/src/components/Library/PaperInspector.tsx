@@ -28,6 +28,7 @@ interface PaperInspectorProps {
   onStartFullJob: (paper: Paper) => void;
   onCancelJob: (paperId: string) => void;
   onCloseMobile?: () => void;
+  width?: number;
 }
 
 export const PaperInspector: React.FC<PaperInspectorProps> = ({
@@ -42,6 +43,7 @@ export const PaperInspector: React.FC<PaperInspectorProps> = ({
   onStartFullJob,
   onCancelJob,
   onCloseMobile,
+  width,
 }) => {
   const attachRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState('');
@@ -76,7 +78,10 @@ export const PaperInspector: React.FC<PaperInspectorProps> = ({
 
   if (!paper) {
     return (
-      <aside className="hidden h-full w-80 flex-col items-center justify-center border-l border-slate-200 bg-slate-50/70 p-6 text-center text-xs text-slate-400 xl:flex">
+      <aside
+        style={width ? { width: `${width}px` } : undefined}
+        className={`hidden h-full ${width ? '' : 'w-80'} shrink-0 flex-col items-center justify-center border-l border-slate-200 bg-slate-50/70 p-6 text-center text-xs text-slate-400 xl:flex`}
+      >
         选择一篇文献查看题录、分类与阅读笔记
       </aside>
     );
@@ -198,7 +203,10 @@ export const PaperInspector: React.FC<PaperInspectorProps> = ({
   };
 
   return (
-    <aside className="flex h-full w-full flex-col border-l border-slate-200 bg-slate-50/70 safe-top safe-bottom sm:w-84">
+    <aside
+      style={width ? { width: `${width}px` } : undefined}
+      className={`flex h-full w-full ${width ? '' : 'sm:w-84'} shrink-0 flex-col border-l border-slate-200 bg-slate-50/70 safe-top safe-bottom`}
+    >
       <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3">
         <span className="text-xs font-semibold text-slate-700">文献详情</span>
         <div className="flex items-center gap-1.5">
@@ -418,7 +426,7 @@ export const PaperInspector: React.FC<PaperInspectorProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => attachRef.current?.click()}
+                  onClick={() => { if (window.confirm('替换 PDF 会清除旧原件的翻译、段落批注和 PDF 选区标记，整理笔记会保留。确定替换？')) attachRef.current?.click(); }}
                   disabled={attaching}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-600 hover:bg-slate-100"
                 >

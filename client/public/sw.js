@@ -30,8 +30,10 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache SSE/translate mutations or auth endpoints
-  if (url.pathname.startsWith('/api/translate') || url.pathname.startsWith('/api/auth')) {
+  // These authenticated reads must not be served from a stale PWA cache.
+  if (url.pathname.startsWith('/api/translate') || url.pathname.startsWith('/api/auth') ||
+      url.pathname.startsWith('/api/copilot') ||
+      /^\/api\/papers\/[^/]+\/(study-note(\/export-docx)?|pdf-marks|note-images(\/.*)?)$/.test(url.pathname)) {
     return;
   }
 

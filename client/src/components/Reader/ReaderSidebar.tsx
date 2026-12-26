@@ -11,8 +11,9 @@ import {
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { api } from '../../api/client';
+import { api, type PdfMark } from '../../api/client';
 import type { PageSummary, Paragraph } from '../../types';
+import { getMarkColorMeta } from './PdfAnnotationBubble';
 import { renderHighlightedText } from './highlightText';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker;
@@ -149,10 +150,13 @@ interface ReaderSidebarProps {
   hasPdf: boolean;
   pagesSummary: PageSummary[];
   allParagraphs: Paragraph[];
+  pdfMarks: PdfMark[];
   onTabChange: (tab: SidebarTab) => void;
   onClose: () => void;
   onJumpToPage: (page: number) => void;
   onJumpToParagraph: (page: number, paragraphId: string) => void;
+  onJumpToPdfMark: (mark: PdfMark) => void;
+  width?: number;
 }
 
 export const ReaderSidebar: React.FC<ReaderSidebarProps> = ({
@@ -164,34 +168,25 @@ export const ReaderSidebar: React.FC<ReaderSidebarProps> = ({
   hasPdf,
   pagesSummary,
   allParagraphs,
+  pdfMarks,
   onTabChange,
   onClose,
   onJumpToPage,
   onJumpToParagraph,
+  onJumpToPdfMark,
+  width,
 }) => {
   const [noteFilter, setNoteFilter] = useState('');
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [loadingPdf, setLoadingPdf] = useState(false);
   const [pdfErr, setPdfErr] = useState('');
-  const loadedPaperRef = useRef<string>('');
-
-  // Reset cached PDF when paper changes
-  useEffect(() => {
-    if (loadedPaperRef.current && loadedPaperRef.current !== paperId) {
-      setPdfDoc(null);
-      setPdfErr('');
-      loadedPaperRef.current = '';
-    }
-  }, [paperId]);
-
   // Lazy-load PDF ONLY when the user opens the thumbnails tab
   useEffect(() => {
     if (!open || activeTab !== 'thumbnails' || !hasPdf) return;
-    if (loadedPaperRef.current === paperId && (pdfDoc || loadingPdf)) return;
 
     let cancelled = false;
     let activeTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
-    loadedPaperRef.current = paperId;
+    setPdfDoc(null);
     setLoadingPdf(true);
     setPdfErr('');
 
@@ -212,21 +207,14 @@ export const ReaderSidebar: React.FC<ReaderSidebarProps> = ({
         if (!cancelled) {
           setPdfErr(err instanceof Error ? err.message : 'PDF 缩略图加载失败');
           setLoadingPdf(false);
-          loadedPaperRef.current = '';
         }
       });
 
     return () => {
       cancelled = true;
-      if (activeTask && !pdfDoc) void activeTask.destroy();
+      if (activeTask) void activeTask.destroy().catch(() => undefined);
     };
-  }, [open, activeTab, paperId, hasPdf, pdfDoc, loadingPdf]);
-
-  useEffect(() => {
-    return () => {
-      if (pdfDoc) void pdfDoc.destroy();
-    };
-  }, [pdfDoc]);
+  }, [open, activeTab, paperId, hasPdf]);
 
   const outlineItems = useMemo(
     () =>
@@ -238,21 +226,39 @@ export const ReaderSidebar: React.FC<ReaderSidebarProps> = ({
 
   const noteItems = useMemo(() => {
     const q = noteFilter.trim().toLowerCase();
-    return allParagraphs.filter((p) => {
-      const note = (p.note || '').trim();
-      if (!note) return false;
-      if (!q) return true;
-      return (
-        note.toLowerCase().includes(q) ||
-        (p.source_text || '').toLowerCase().includes(q) ||
-        (p.translated_text || '').toLowerCase().includes(q)
-      );
-    });
-  }, [allParagraphs, noteFilter]);
+    const paraMatches = allParagraphs
+      .filter((p) => {
+        const note = (p.note || '').trim();
+        if (!note) return false;
+        if (!q) return true;
+        return (
+          note.toLowerCase().includes(q) ||
+          (p.source_text || '').toLowerCase().includes(q) ||
+          (p.translated_text || '').toLowerCase().includes(q)
+        );
+      })
+      .map((p) => ({ type: 'paragraph' as const, page: p.page, order: p.idx, paragraph: p }));
+
+    const markMatches = pdfMarks
+      .filter((m) => {
+        if (!q) return true;
+        return (
+          (m.note || '').toLowerCase().includes(q) ||
+          (m.quote || '').toLowerCase().includes(q)
+        );
+      })
+      .map((m, i) => ({ type: 'pdf_mark' as const, page: m.page, order: -1000 + i, mark: m }));
+
+    return [...markMatches, ...paraMatches].sort((a, b) =>
+      a.page !== b.page ? a.page - b.page : a.order - b.order
+    );
+  }, [allParagraphs, pdfMarks, noteFilter]);
 
   const totalNotesCount = useMemo(
-    () => allParagraphs.filter((p) => (p.note || '').trim().length > 0).length,
-    [allParagraphs]
+    () =>
+      pdfMarks.length +
+      allParagraphs.filter((p) => (p.note || '').trim().length > 0).length,
+    [allParagraphs, pdfMarks]
   );
 
   const summaryMap = useMemo(() => {
@@ -264,7 +270,10 @@ export const ReaderSidebar: React.FC<ReaderSidebarProps> = ({
   if (!open) return null;
 
   const panelContent = (
-    <aside className="flex h-full w-72 shrink-0 flex-col border-r border-[var(--r-border)] bg-[var(--r-paper)] text-[var(--r-text)] shadow-xl lg:shadow-none">
+    <aside
+      style={width ? { width: `${width}px` } : undefined}
+      className={`flex h-full ${width ? '' : 'w-72'} shrink-0 flex-col border-r border-[var(--r-border)] bg-[var(--r-paper)] text-[var(--r-text)] shadow-xl lg:shadow-none`}
+    >
       {/* Header Tabs */}
       <div className="flex items-center justify-between border-b border-[var(--r-border)] px-2 py-2">
         <div className="flex flex-1 items-center gap-0.5 rounded-lg bg-black/[0.05] p-0.5 text-[11px]">
@@ -437,31 +446,66 @@ export const ReaderSidebar: React.FC<ReaderSidebarProps> = ({
             {noteItems.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[var(--r-border)] p-5 text-center text-xs text-[var(--r-muted)]">
                 {totalNotesCount === 0
-                  ? '还没有在本文中写过批注。'
+                  ? '还没有在本文中做过 PDF 标记或段落批注。'
                   : '没有匹配该关键词的批注。'}
               </div>
             ) : (
               <div className="space-y-2">
-                {noteItems.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => onJumpToParagraph(p.page, p.id)}
-                    className="flex w-full flex-col gap-1.5 rounded-xl border border-amber-200/80 bg-amber-50/60 p-2.5 text-left transition hover:border-amber-400"
-                  >
-                    <div className="flex items-center justify-between text-[10px] text-amber-800">
-                      <span className="rounded bg-amber-200/60 px-1.5 py-0.5 font-mono font-semibold">
-                        第 {p.page} 页 · ¶{p.idx + 1}
-                      </span>
-                    </div>
-                    <div className="line-clamp-3 text-xs font-medium leading-relaxed text-amber-950">
-                      {renderHighlightedText(p.note, noteFilter)}
-                    </div>
-                    <div className="line-clamp-2 border-l-2 border-amber-300 pl-2 text-[11px] text-slate-600">
-                      {renderHighlightedText(p.translated_text || p.source_text, noteFilter)}
-                    </div>
-                  </button>
-                ))}
+                {noteItems.map((item) => {
+                  if (item.type === 'pdf_mark') {
+                    const m = item.mark;
+                    const colorMeta = getMarkColorMeta(m.color);
+                    const kindLabel =
+                      m.kind === 'underline' ? '下划线' : m.kind === 'comment' ? '批注' : '荧光笔';
+                    return (
+                      <button
+                        key={`mark-${m.id}`}
+                        type="button"
+                        onClick={() => onJumpToPdfMark(m)}
+                        className="flex w-full flex-col gap-1.5 rounded-xl border border-[var(--r-border)] bg-[var(--r-paper)] p-2.5 text-left transition hover:border-teal-400 hover:bg-teal-50/30"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[10px]">
+                          <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                            <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${colorMeta.swatchClass}`} />
+                            <span className="rounded bg-black/[0.06] px-1.5 py-0.5 font-mono">
+                              第 {m.page} 页
+                            </span>
+                            <span className="text-[var(--r-muted)]">{kindLabel}</span>
+                          </span>
+                        </div>
+                        {m.note.trim() && (
+                          <div className="line-clamp-3 text-xs font-medium leading-relaxed text-[var(--r-text)]">
+                            {renderHighlightedText(m.note, noteFilter)}
+                          </div>
+                        )}
+                        <div className="line-clamp-2 border-l-2 border-slate-300 pl-2 text-[11px] text-[var(--r-muted)]">
+                          {renderHighlightedText(m.quote, noteFilter)}
+                        </div>
+                      </button>
+                    );
+                  }
+                  const p = item.paragraph;
+                  return (
+                    <button
+                      key={`para-${p.id}`}
+                      type="button"
+                      onClick={() => onJumpToParagraph(p.page, p.id)}
+                      className="flex w-full flex-col gap-1.5 rounded-xl border border-amber-200/80 bg-amber-50/60 p-2.5 text-left transition hover:border-amber-400"
+                    >
+                      <div className="flex items-center justify-between text-[10px] text-amber-800">
+                        <span className="rounded bg-amber-200/60 px-1.5 py-0.5 font-mono font-semibold">
+                          第 {p.page} 页 · ¶{p.idx + 1}
+                        </span>
+                      </div>
+                      <div className="line-clamp-3 text-xs font-medium leading-relaxed text-amber-950">
+                        {renderHighlightedText(p.note, noteFilter)}
+                      </div>
+                      <div className="line-clamp-2 border-l-2 border-amber-300 pl-2 text-[11px] text-slate-600">
+                        {renderHighlightedText(p.translated_text || p.source_text, noteFilter)}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>

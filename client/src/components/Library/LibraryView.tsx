@@ -4,17 +4,36 @@ import type { Folder, Paper, Provider, TagCount, TranslationJob } from '../../ty
 import { Sidebar, type LibraryFilter } from './Sidebar';
 import { PaperList } from './PaperList';
 import { PaperInspector } from './PaperInspector';
+import type { CopilotContext } from '../CopilotDialog';
+import { SplitHandle } from '../SplitHandle';
+
+function loadLibW(key: string, fallback: number, min: number, max: number): number {
+  try {
+    const v = Number(localStorage.getItem(key));
+    if (Number.isFinite(v) && v >= min && v <= max) return v;
+  } catch {}
+  return fallback;
+}
 
 interface LibraryViewProps {
   providers: Provider[];
+  copilotOpen: boolean;
+  copilotStreaming: boolean;
   onOpenReader: (paper: Paper) => void;
   onOpenSettings: () => void;
+  onOpenCopilot: (context: CopilotContext) => void;
+  onToggleCopilot: (context: CopilotContext) => void;
+  onSyncCopilotContext: (context: CopilotContext) => void;
 }
 
 export const LibraryView: React.FC<LibraryViewProps> = ({
   providers,
+  copilotOpen,
+  copilotStreaming,
   onOpenReader,
   onOpenSettings,
+  onToggleCopilot,
+  onSyncCopilotContext,
 }) => {
   const [papers, setPapers] = useState<Paper[]>([]);
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -37,6 +56,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const batchAbortRef = useRef<AbortController | null>(null);
   const [activeJobs, setActiveJobs] = useState<TranslationJob[]>([]);
   const prevActiveCountRef = useRef<number>(0);
+  const [sidebarW, setSidebarW] = useState<number>(() => loadLibW('paperflow_layout_lib_left_w', 240, 180, 360));
+  const [inspectorW, setInspectorW] = useState<number>(() => loadLibW('paperflow_layout_lib_right_w', 320, 260, 520));
+
+  useEffect(() => {
+    try { localStorage.setItem('paperflow_layout_lib_left_w', String(sidebarW)); } catch {}
+  }, [sidebarW]);
+  useEffect(() => {
+    try { localStorage.setItem('paperflow_layout_lib_right_w', String(inspectorW)); } catch {}
+  }, [inspectorW]);
 
   const showToast = (msg: string, error = false) => {
     setToast({ msg, error });
@@ -90,6 +118,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           done: '已读文献',
           no_pdf: '仅题录（待传 PDF）',
         }[activeFilter] || '全部文献');
+
+  useEffect(() => {
+    onSyncCopilotContext({
+      label: `${heading} · ${Math.min(papers.length, 40)} 篇题录及文件夹`,
+      libraryIds: papers.slice(0, 40).map((paper) => paper.id),
+    });
+  }, [heading, papers, onSyncCopilotContext]);
 
   const handleUploadFiles = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList).filter((f) =>
@@ -310,8 +345,16 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             await Promise.all([loadMeta(), loadPapers()]);
           }}
           onOpenSettings={onOpenSettings}
+          width={sidebarW}
         />
       </div>
+      <SplitHandle
+        orientation="vertical"
+        className="hidden lg:block"
+        title="拖动调整左侧菜单栏宽度（双击恢复默认）"
+        onResize={(dx) => setSidebarW((w) => Math.max(180, Math.min(360, w + dx)))}
+        onReset={() => setSidebarW(240)}
+      />
 
       {mobileSidebarOpen && (
         <div className="fixed inset-0 z-40 flex lg:hidden">
@@ -343,6 +386,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       )}
 
       <PaperList
+        copilotOpen={copilotOpen}
+        copilotStreaming={copilotStreaming}
+        onOpenCopilot={() =>
+          onToggleCopilot({
+            label: `${heading} · ${Math.min(papers.length, 40)} 篇题录及文件夹`,
+            libraryIds: papers.slice(0, 40).map((paper) => paper.id),
+          })
+        }
         papers={papers}
         folders={folders}
         selectedPaperId={selectedPaperId}
@@ -373,9 +424,17 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         onOpenSidebarMobile={() => setMobileSidebarOpen(true)}
       />
 
-      <div className="hidden h-full xl:block">
+      <SplitHandle
+        orientation="vertical"
+        className={copilotOpen ? 'hidden 2xl:block' : 'hidden xl:block'}
+        title="拖动调整右侧详情栏宽度（双击恢复默认）"
+        onResize={(dx) => setInspectorW((w) => Math.max(260, Math.min(520, w - dx)))}
+        onReset={() => setInspectorW(320)}
+      />
+      <div className={`hidden h-full ${copilotOpen ? '2xl:block' : 'xl:block'}`}>
         <PaperInspector
           paper={selectedPaper}
+          width={inspectorW}
           folders={folders}
           hasProvider={providers.length > 0}
           activeJob={selectedPaper ? activeJobsByPaper[selectedPaper.id] : undefined}

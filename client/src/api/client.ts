@@ -1,11 +1,16 @@
 import { Capacitor } from '@capacitor/core';
+import type { JSONContent } from '@tiptap/react';
 import type {
+  CopilotSessionDetail,
+  CopilotSessionSummary,
+  CopilotStoredMessage,
   Folder,
   GlossaryItem,
   PageDetail,
   PageSummary,
   Paper,
   Paragraph,
+  PdfMarkColor,
   ProtocolType,
   Provider,
   ReadStatus,
@@ -15,6 +20,8 @@ import type {
   TranslationJob,
   TranslationSettings,
 } from '../types';
+
+export type { PdfMarkColor };
 
 export const DEFAULT_APK_SERVER_URL = (import.meta.env.VITE_DEFAULT_SERVER_URL || '')
   .trim()
@@ -125,6 +132,19 @@ export interface SSEEvent {
   attached?: number;
   not_found?: number;
 }
+
+export type PdfRect = [number, number, number, number];
+export interface PdfMark {
+  id: string;
+  page: number;
+  kind: 'highlight' | 'underline' | 'comment';
+  color: PdfMarkColor;
+  quote: string;
+  note: string;
+  rects: PdfRect[];
+}
+
+const workspacePath = (id: string, resource: string) => `/api/papers/${encodeURIComponent(id)}/${resource}`;
 
 export async function streamSSE(
   path: string,
@@ -339,6 +359,60 @@ export const api = {
     return await res.arrayBuffer();
   },
   getPages: (id: string) => request<PageSummary[]>(`/api/papers/${encodeURIComponent(id)}/pages`),
+  listPdfMarks: (id: string) => request<PdfMark[]>(workspacePath(id, 'pdf-marks')),
+  createPdfMark: (id: string, mark: Omit<PdfMark, 'id' | 'color'> & { color?: PdfMarkColor }) =>
+    request<PdfMark>(workspacePath(id, 'pdf-marks'), {
+      method: 'POST',
+      body: JSON.stringify(mark),
+    }),
+  updatePdfMark: (
+    id: string,
+    markId: string,
+    patch: string | Partial<Pick<PdfMark, 'kind' | 'color' | 'note'>>
+  ) =>
+    request<PdfMark & { ok: boolean }>(workspacePath(id, `pdf-marks/${encodeURIComponent(markId)}`), {
+      method: 'PATCH',
+      body: JSON.stringify(typeof patch === 'string' ? { note: patch } : patch),
+    }),
+  deletePdfMark: (id: string, markId: string) => request<{ ok: boolean }>(workspacePath(id, `pdf-marks/${encodeURIComponent(markId)}`), { method: 'DELETE' }),
+  getStudyNote: (id: string) => request<{ document: JSONContent; revision: number }>(workspacePath(id, 'study-note')),
+  saveStudyNote: (id: string, document: JSONContent, revision: number) => request<{ revision: number }>(workspacePath(id, 'study-note'), {
+    method: 'PUT', body: JSON.stringify({ document, revision }),
+  }),
+  uploadNoteImage: (id: string, file: Blob, filename = 'image.png') => {
+    const fd = new FormData();
+    fd.append('file', file, filename);
+    return request<{ url: string; filename: string }>(workspacePath(id, 'note-images'), {
+      method: 'POST',
+      body: fd,
+    });
+  },
+  exportStudyNoteDocx: async (id: string, title = 'paper', document?: JSONContent) => {
+    const res = await fetch(apiUrl(workspacePath(id, 'study-note/export-docx')), {
+      method: 'POST',
+      credentials: 'include',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ document: document ?? null }),
+    });
+    if (res.status === 401) {
+      clearAuthToken();
+      unauthorizedHandler?.();
+      throw new Error('需要登录验证');
+    }
+    if (!res.ok) {
+      let msg = `导出 Word 失败 (${res.status})`;
+      try {
+        const j = await res.json();
+        if (typeof j?.detail === 'string') msg = j.detail;
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const safe = (title || 'paper').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 70) || 'paper';
+    triggerBlobDownload(`${safe}_学习笔记.docx`, blob);
+  },
   getPageDetail: (id: string, page: number) =>
     request<PageDetail>(`/api/papers/${encodeURIComponent(id)}/pages/${page}`),
   getParagraphs: (id: string) => request<Paragraph[]>(`/api/papers/${encodeURIComponent(id)}/paragraphs`),
@@ -496,4 +570,38 @@ export const api = {
       { method: 'POST' }
     ),
   listActiveJobs: () => request<TranslationJob[]>('/api/jobs/active'),
+
+  // Persistent Copilot Sessions
+  listCopilotSessions: (q?: string) =>
+    request<{ sessions: CopilotSessionSummary[]; activeSessionId: string | null }>(
+      `/api/copilot/sessions${q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`
+    ),
+  createCopilotSession: (payload?: { title?: string; lastProviderId?: string }) =>
+    request<CopilotSessionDetail>('/api/copilot/sessions', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    }),
+  getCopilotSession: (id: string) =>
+    request<CopilotSessionDetail>(`/api/copilot/sessions/${encodeURIComponent(id)}`),
+  updateCopilotSession: (
+    id: string,
+    payload: { title?: string; isPinned?: boolean; lastProviderId?: string; setActive?: boolean }
+  ) =>
+    request<CopilotSessionSummary>(`/api/copilot/sessions/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  syncCopilotSessionMessages: (
+    id: string,
+    payload: { messages: CopilotStoredMessage[]; title?: string; lastProviderId?: string }
+  ) =>
+    request<CopilotSessionDetail>(`/api/copilot/sessions/${encodeURIComponent(id)}/messages`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteCopilotSession: (id: string) =>
+    request<{ ok: boolean; nextActiveSessionId: string | null }>(
+      `/api/copilot/sessions/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    ),
 };

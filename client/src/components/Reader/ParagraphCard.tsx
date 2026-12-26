@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Bookmark,
+  Bot,
   Check,
   ChevronDown,
   Copy,
@@ -15,8 +16,12 @@ import { streamSSE } from '../../api/client';
 import type { Paragraph, Provider, ReaderPreferences } from '../../types';
 import { renderHighlightedText } from './highlightText';
 
+import type { CopilotQuote } from '../CopilotDialog';
+
 interface ParagraphCardProps {
+  locateTranslation?: boolean;
   paperId: string;
+  paperTitle?: string;
   paragraph: Paragraph;
   prefs: ReaderPreferences;
   providers: Provider[];
@@ -31,10 +36,12 @@ interface ParagraphCardProps {
     paragraphId: string,
     payload: Partial<{ source_text: string; translated_text: string; note: string; is_bookmarked: boolean }>
   ) => Promise<void>;
+  onAskCopilot?: (quote: CopilotQuote) => void;
 }
 
 export const ParagraphCard: React.FC<ParagraphCardProps> = ({
   paperId,
+  paperTitle,
   paragraph,
   prefs,
   providers,
@@ -44,8 +51,10 @@ export const ParagraphCard: React.FC<ParagraphCardProps> = ({
   error,
   searchQuery,
   highlighted,
+  locateTranslation,
   onTranslate,
   onUpdateParagraph,
+  onAskCopilot,
 }) => {
   const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -158,7 +167,7 @@ export const ParagraphCard: React.FC<ParagraphCardProps> = ({
       }`}
       style={{ fontSize: `${prefs.fontSize}px`, lineHeight: prefs.lineHeight }}
       onClick={() => {
-        if (prefs.displayMode === 'click') setRevealed((v) => !v);
+        if (prefs.displayMode === 'click' && !window.getSelection()?.toString()) setRevealed((v) => !v);
       }}
     >
       {paragraph.kind === 'abstract' && (
@@ -190,7 +199,7 @@ export const ParagraphCard: React.FC<ParagraphCardProps> = ({
       {showTrans && (hasTranslation || translating || error) && (
         <div className={`mt-2 ${getTransStyleClass()}`}>
           {(displayTranslation || translating) && (
-            <div className={`${translating ? 'streaming-cursor' : ''} whitespace-pre-wrap select-text text-[0.95em]`}>
+            <div data-pdf-translation={locateTranslation ? paragraph.id : undefined} className={`${translating ? 'streaming-cursor' : ''} whitespace-pre-wrap select-text text-[0.95em]`}>
               {renderHighlightedText(displayTranslation, searchQuery)}
             </div>
           )}
@@ -273,6 +282,25 @@ export const ParagraphCard: React.FC<ParagraphCardProps> = ({
         <button type="button" onClick={() => void handleExplain()} className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 hover:bg-black/5 hover:text-indigo-600">
           <Sparkles className="h-3 w-3" />解读
         </button>
+        {onAskCopilot && (
+          <button
+            type="button"
+            onClick={() => {
+              const snippet = paragraph.translated_text
+                ? `${paragraph.source_text}\n译文：${paragraph.translated_text}`
+                : paragraph.source_text;
+              onAskCopilot({
+                text: snippet.slice(0, 8000),
+                page: paragraph.page,
+                sourceKind: 'paragraph',
+                paperTitle,
+              });
+            }}
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-teal-700 hover:bg-teal-50"
+          >
+            <Bot className="h-3 w-3" />问 Copilot
+          </button>
+        )}
         <button type="button" onClick={() => void handleCopy()} className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 hover:bg-black/5">
           {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
           {copied ? '已复制' : '复制'}

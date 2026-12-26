@@ -1,5 +1,71 @@
 @import "tailwindcss";
 
+.pf-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  transform-origin: 0 0;
+  user-select: text;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.pf-text-layer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+}
+
+.pf-text-layer > :not(.markedContent), .pf-text-layer .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pf-text-layer .markedContent { display: contents; }
+.pf-text-layer ::selection { background: rgb(14 165 233 / 38%); color: transparent; }
+.pf-text-layer.pf-mark-hover :is(span, br) { cursor: pointer; }
+
+.study-toolbar button { display: inline-flex; align-items: center; min-width: 1.75rem; min-height: 1.75rem; padding: 0.25rem; border-radius: 4px; }
+.study-toolbar button:hover:not(:disabled), .study-toolbar button[aria-pressed="true"] { background: var(--r-trans-bg); color: var(--r-accent); }
+.study-toolbar button:disabled { opacity: 0.4; }
+.study-note-content { min-height: 28rem; padding: 1.25rem; border: 1px solid var(--r-border); background: var(--r-paper); outline: none; font-size: 0.9rem; line-height: 1.65; overflow-wrap: anywhere; }
+.study-note-content:focus { border-color: var(--r-accent); }
+.study-note-content p + p { margin-top: 0.65em; }
+.study-note-content h2 { margin: 0.75em 0 0.35em; font-size: 1.2rem; font-weight: 650; }
+.study-note-content h3 { margin: 0.65em 0 0.3em; font-size: 1.05rem; font-weight: 600; }
+.study-note-content ul { list-style: disc; }
+.study-note-content ol { list-style: decimal; }
+.study-note-content :is(ul, ol) { padding-left: 1.4em; }
+.study-note-content blockquote { margin: 0.65em 0; border-left: 2px solid var(--r-accent); padding-left: 0.75em; color: var(--r-muted); }
+.study-note-content pre { white-space: pre-wrap; }
+.study-note-content img { max-width: 100%; height: auto; margin: 0.75em auto; display: block; border-radius: 6px; border: 1px solid var(--r-border); }
+.study-note-content table { border-collapse: collapse; width: 100%; margin: 0.75em 0; table-layout: fixed; }
+.study-note-content th, .study-note-content td { border: 1px solid var(--r-border); padding: 0.45rem 0.6rem; vertical-align: top; min-width: 48px; }
+.study-note-content th { background: var(--r-trans-bg); font-weight: 600; text-align: left; }
+
+@media (min-width: 1024px) {
+  .pf-resizable-pane {
+    flex-basis: var(--pf-pane-basis, auto);
+  }
+}
+
+@keyframes copilotDotPulse {
+  0%, 80%, 100% { transform: scale(0.7); opacity: 0.35; }
+  40% { transform: scale(1.05); opacity: 1; }
+}
+.copilot-dot {
+  animation: copilotDotPulse 1.2s ease-in-out infinite;
+}
+
 @layer base {
   html,
   body,

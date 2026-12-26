@@ -1,5 +1,6 @@
 import json
 import re
+import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,7 +12,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 
 from ..auth import require_auth
-from ..config import PDF_DIR, ensure_dirs
+from ..config import NOTE_IMAGES_DIR, PDF_DIR, ensure_dirs
 from ..db import db_tx, get_connection
 from ..services.ai_splitter import extract_metadata_with_ai
 from ..services.doi_importer import (
@@ -612,6 +613,7 @@ def batch_papers(body: BatchActionBody):
                 row = conn.execute("SELECT file_path FROM papers WHERE id = ?", (pid,)).fetchone()
                 if row and row["file_path"]:
                     Path(row["file_path"]).unlink(missing_ok=True)
+                shutil.rmtree(NOTE_IMAGES_DIR / pid, ignore_errors=True)
                 conn.execute("DELETE FROM papers WHERE id = ?", (pid,))
         else:
             raise HTTPException(status_code=400, detail="无效的批量操作")
@@ -716,6 +718,7 @@ def delete_paper(paper_id: str):
         conn.execute("DELETE FROM papers WHERE id = ?", (paper_id,))
     if row["file_path"]:
         Path(row["file_path"]).unlink(missing_ok=True)
+    shutil.rmtree(NOTE_IMAGES_DIR / paper_id, ignore_errors=True)
     return {"ok": True}
 
 
@@ -872,6 +875,32 @@ def search_paper_content(
                             "idx": int(p["idx"]),
                             "field": "note",
                             "snippet": _make_snippet(note, needle),
+                        }
+                    )
+
+    if norm_scope in ("all", "notes"):
+        marks = conn.execute(
+            "SELECT id, page, kind, color, quote, note FROM pdf_marks WHERE paper_id = ? ORDER BY page ASC, rowid ASC",
+            (paper_id,),
+        ).fetchall()
+        for m in marks:
+            note_txt = m["note"] or ""
+            quote_txt = m["quote"] or ""
+            matched_in_note = bool(note_txt and needle in note_txt.lower())
+            matched_in_quote = bool(quote_txt and needle in quote_txt.lower())
+            if matched_in_note or matched_in_quote:
+                total += 1
+                if len(matches) < max_matches:
+                    snippet_src = note_txt if matched_in_note else quote_txt
+                    matches.append(
+                        {
+                            "id": f"mark:{m['id']}",
+                            "page": int(m["page"]),
+                            "paragraph_id": "",
+                            "mark_id": m["id"],
+                            "idx": -2,
+                            "field": "pdf_mark",
+                            "snippet": _make_snippet(snippet_src, needle),
                         }
                     )
 

@@ -17,6 +17,7 @@ HOST = os.getenv("HOST", "127.0.0.1")
 _raw_data_dir = os.getenv("DATA_DIR", str(PROJECT_ROOT / "data"))
 DATA_DIR = Path(_raw_data_dir).resolve()
 PDF_DIR = DATA_DIR / "pdfs"
+NOTE_IMAGES_DIR = DATA_DIR / "note_images"
 DB_PATH = DATA_DIR / "library.db"
 
 _raw_frontend_dir = os.getenv(
@@ -35,7 +36,13 @@ CORS_ALLOWED_ORIGINS = [
 
 UNPAYWALL_EMAIL = os.getenv("UNPAYWALL_EMAIL", "paperflow@example.com").strip() or "paperflow@example.com"
 
+_raw_journal = os.getenv("SQLITE_JOURNAL_MODE", "WAL").strip().upper()
+SQLITE_JOURNAL_MODE = (
+    _raw_journal if _raw_journal in ("WAL", "DELETE", "TRUNCATE") else "WAL"
+)
+
 
 def ensure_dirs() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     PDF_DIR.mkdir(parents=True, exist_ok=True)
+    NOTE_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
