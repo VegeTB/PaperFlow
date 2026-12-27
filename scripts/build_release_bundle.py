@@ -48,6 +48,30 @@ def copy_clean_tree(src: Path, dst: Path) -> None:
     shutil.copytree(src, dst, ignore=_ignore)
 
 
+def normalize_script_line_endings(stage_root: Path) -> None:
+    """Enforce CRLF (no BOM) for Windows batch scripts and LF (no BOM) for shell scripts."""
+    for p in stage_root.rglob("*"):
+        if not p.is_file():
+            continue
+        ext = p.suffix.lower()
+        if ext in (".bat", ".cmd"):
+            raw = p.read_bytes()
+            if raw.startswith(b"\xef\xbb\xbf"):
+                raw = raw[3:]
+            normalized = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+            if not normalized.endswith(b"\n"):
+                normalized += b"\n"
+            p.write_bytes(normalized.replace(b"\n", b"\r\n"))
+        elif ext == ".sh":
+            raw = p.read_bytes()
+            if raw.startswith(b"\xef\xbb\xbf"):
+                raw = raw[3:]
+            normalized = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+            if normalized and not normalized.endswith(b"\n"):
+                normalized += b"\n"
+            p.write_bytes(normalized)
+
+
 def audit_bundle(stage_root: Path, extra_deny_regex: str = "") -> None:
     extra_re = re.compile(extra_deny_regex, re.IGNORECASE) if extra_deny_regex.strip() else None
     for p in stage_root.rglob("*"):
@@ -56,8 +80,24 @@ def audit_bundle(stage_root: Path, extra_deny_regex: str = "") -> None:
         rel = p.relative_to(stage_root).as_posix()
         if FORBIDDEN_NAME_RE.search(rel):
             raise RuntimeError(f"Forbidden file detected in release bundle: {rel}")
+        ext = p.suffix.lower()
+        if ext in (".bat", ".cmd"):
+            raw = p.read_bytes()
+            if raw.startswith(b"\xef\xbb\xbf"):
+                raise RuntimeError(f"UTF-8 BOM detected in Windows batch file: {rel}")
+            crlf_count = raw.count(b"\r\n")
+            if raw.count(b"\n") != crlf_count or raw.count(b"\r") != crlf_count:
+                raise RuntimeError(f"Non-CRLF line ending detected in Windows batch file: {rel}")
+            if not raw.endswith(b"\r\n"):
+                raise RuntimeError(f"Missing trailing CRLF in Windows batch file: {rel}")
+        elif ext == ".sh":
+            raw = p.read_bytes()
+            if raw.startswith(b"\xef\xbb\xbf"):
+                raise RuntimeError(f"UTF-8 BOM detected in shell script: {rel}")
+            if b"\r" in raw:
+                raise RuntimeError(f"CR byte detected in shell script: {rel}")
         # Skip minified third-party/compiled bundles in assets/ for regex noise, still check HTML/configs/src
-        if p.suffix.lower() in TEXT_EXTS and "/assets/" not in f"/{rel}":
+        if ext in TEXT_EXTS and "/assets/" not in f"/{rel}":
             text = p.read_text(encoding="utf-8", errors="ignore")
             m = FORBIDDEN_CONTENT_RE.search(text)
             if m:
@@ -129,7 +169,7 @@ def create_tar_gz(bundle_dir: Path, tar_path: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--version", default="v2.10.0")
+    parser.add_argument("--version", default="v2.11.2")
     parser.add_argument("--out", default="release-dist")
     parser.add_argument("--deny-regex", default=os.getenv("RELEASE_DENY_REGEX", ""))
     args = parser.parse_args()
@@ -181,7 +221,8 @@ def main() -> int:
         # Pre-built frontend SPA
         copy_clean_tree(client_dist, stage_root / "client" / "dist")
 
-        # Security audit before archiving
+        # Enforce platform line endings and audit before archiving
+        normalize_script_line_endings(stage_root)
         audit_bundle(stage_root, args.deny_regex)
         print("AUDIT_BUNDLE=CLEAN")
 

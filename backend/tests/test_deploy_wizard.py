@@ -1,12 +1,20 @@
 import importlib.util
+import tempfile
 import unittest
 from pathlib import Path
 
-_WIZARD_PATH = Path(__file__).resolve().parents[2] / "scripts" / "deploy_wizard.py"
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_WIZARD_PATH = _PROJECT_ROOT / "scripts" / "deploy_wizard.py"
 _SPEC = importlib.util.spec_from_file_location("deploy_wizard", str(_WIZARD_PATH))
 assert _SPEC and _SPEC.loader
 deploy_wizard = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(deploy_wizard)
+
+_BUNDLE_PATH = _PROJECT_ROOT / "scripts" / "build_release_bundle.py"
+_BUNDLE_SPEC = importlib.util.spec_from_file_location("build_release_bundle", str(_BUNDLE_PATH))
+assert _BUNDLE_SPEC and _BUNDLE_SPEC.loader
+build_release_bundle = importlib.util.module_from_spec(_BUNDLE_SPEC)
+_BUNDLE_SPEC.loader.exec_module(build_release_bundle)
 
 
 class TestDeployWizard(unittest.TestCase):
@@ -64,3 +72,53 @@ class TestDeployWizard(unittest.TestCase):
         self.assertIn("proxy_cache off;", nginx)
         self.assertIn("return 404;", nginx)
         self.assertIn("127.0.0.1:18100", nginx)
+
+    def test_repo_launcher_line_endings(self):
+        for rel in ("PaperFlow-Deploy.bat", "start-local.bat"):
+            raw = (_PROJECT_ROOT / rel).read_bytes()
+            self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), f"{rel} should not have UTF-8 BOM")
+            crlf = raw.count(b"\r\n")
+            self.assertGreater(crlf, 0, f"{rel} should contain CRLF endings")
+            self.assertEqual(raw.count(b"\n"), crlf, f"{rel} has bare LF line endings")
+            self.assertEqual(raw.count(b"\r"), crlf, f"{rel} has bare CR line endings")
+            self.assertTrue(raw.endswith(b"\r\n"), f"{rel} should end with CRLF")
+
+        for rel in ("paperflow-deploy.sh", "start-local.sh", "scripts/deploy-ubuntu.sh"):
+            raw = (_PROJECT_ROOT / rel).read_bytes()
+            self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), f"{rel} should not have UTF-8 BOM")
+            self.assertNotIn(b"\r", raw, f"{rel} should use LF line endings only")
+
+    def test_release_bundle_line_ending_normalization_and_audit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bat = root / "test.bat"
+            sh = root / "test.sh"
+            bat.write_bytes(b"\xef\xbb\xbf@echo off\necho \xe4\xb8\xad\xe6\x96\x87\npause")
+            sh.write_bytes(b"\xef\xbb\xbf#!/bin/sh\r\necho ok\r\n")
+
+            with self.assertRaises(RuntimeError):
+                build_release_bundle.audit_bundle(root)
+
+            build_release_bundle.normalize_script_line_endings(root)
+            bat_raw = bat.read_bytes()
+            self.assertFalse(bat_raw.startswith(b"\xef\xbb\xbf"))
+            self.assertEqual(bat_raw.count(b"\n"), bat_raw.count(b"\r\n"))
+            self.assertEqual(bat_raw.count(b"\r"), bat_raw.count(b"\r\n"))
+            self.assertTrue(bat_raw.endswith(b"\r\n"))
+
+            sh_raw = sh.read_bytes()
+            self.assertFalse(sh_raw.startswith(b"\xef\xbb\xbf"))
+            self.assertNotIn(b"\r", sh_raw)
+            self.assertTrue(sh_raw.endswith(b"\n"))
+
+            build_release_bundle.audit_bundle(root)
+
+            # Audit must reject bare LF .bat and CRLF .sh
+            bat.write_bytes(b"@echo off\necho bad\n")
+            with self.assertRaises(RuntimeError):
+                build_release_bundle.audit_bundle(root)
+
+            bat.write_bytes(b"@echo off\r\necho ok\r\n")
+            sh.write_bytes(b"#!/bin/sh\r\necho bad\r\n")
+            with self.assertRaises(RuntimeError):
+                build_release_bundle.audit_bundle(root)

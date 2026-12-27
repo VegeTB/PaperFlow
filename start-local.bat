@@ -11,9 +11,9 @@ echo ==================================================
 
 REM 1. 检测 Python
 set "PY_CMD="
-where python >nul 2>nul && set "PY_CMD=python"
+where python >nul 2>nul && python --version >nul 2>nul && set "PY_CMD=python"
 if not defined PY_CMD (
-  where py >nul 2>nul && set "PY_CMD=py -3"
+  where py >nul 2>nul && py -3 --version >nul 2>nul && set "PY_CMD=py -3"
 )
 if not defined PY_CMD (
   echo [错误] 未检测到 Python 3。请先安装 Python 3.10+ 并勾选 "Add Python to PATH"：

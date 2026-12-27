@@ -6,9 +6,9 @@ set "ROOT=%~dp0"
 if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
 
 set "PY_CMD="
-where python >nul 2>nul && set "PY_CMD=python"
+where python >nul 2>nul && python --version >nul 2>nul && set "PY_CMD=python"
 if not defined PY_CMD (
-  where py >nul 2>nul && set "PY_CMD=py -3"
+  where py >nul 2>nul && py -3 --version >nul 2>nul && set "PY_CMD=py -3"
 )
 if not defined PY_CMD (
   echo ==================================================
