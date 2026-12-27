@@ -5,6 +5,7 @@ import {
   Columns3,
   Eye,
   EyeOff,
+  Link2,
   Loader2,
   Maximize2,
   Rows2,
@@ -28,6 +29,11 @@ import {
 } from './PdfAnnotationBubble';
 import { findPdfSource, rangeRects } from './pdfSelection';
 import type { NoteInsertCommand } from './StudyNoteEditor';
+import {
+  findFirstBodyParagraph,
+  findLastBodyParagraph,
+  looksLikeCrossPageBreak,
+} from '../../utils/crossPage';
 
 const StudyNoteEditor = lazy(() =>
   import('./StudyNoteEditor').then((module) => ({ default: module.StudyNoteEditor }))
@@ -460,6 +466,10 @@ interface PdfSyncViewProps {
     payload: Partial<{ note: string; is_bookmarked: boolean }>
   ) => Promise<void>;
   onTriggerAiPage: () => void;
+  prevPageLastBody?: Paragraph | null;
+  nextPageFirstBody?: Paragraph | null;
+  mergingPairKey?: string | null;
+  onMergeCrossPage?: (first: Paragraph, second: Paragraph) => void;
   notesMode?: boolean;
   externalNoteInsert?: { id: number; markdown: string } | null;
   onConsumeExternalNoteInsert?: () => void;
@@ -488,6 +498,10 @@ export const PdfSyncView: React.FC<PdfSyncViewProps> = ({
   onTranslate,
   onUpdateParagraph,
   onTriggerAiPage,
+  prevPageLastBody = null,
+  nextPageFirstBody = null,
+  mergingPairKey = null,
+  onMergeCrossPage,
   notesMode = false,
   externalNoteInsert,
   onConsumeExternalNoteInsert,
@@ -1278,6 +1292,17 @@ export const PdfSyncView: React.FC<PdfSyncViewProps> = ({
     </div>
   );
 
+  const currFirstBody = useMemo(() => findFirstBodyParagraph(paragraphs), [paragraphs]);
+  const currLastBody = useMemo(() => findLastBodyParagraph(paragraphs), [paragraphs]);
+  const topBreakDetected = Boolean(
+    currentPage > 1 && prevPageLastBody && currFirstBody && looksLikeCrossPageBreak(prevPageLastBody, currFirstBody)
+  );
+  const bottomBreakDetected = Boolean(
+    currentPage < pageCount && currLastBody && nextPageFirstBody && looksLikeCrossPageBreak(currLastBody, nextPageFirstBody)
+  );
+  const topPairKey = prevPageLastBody && currFirstBody ? `${prevPageLastBody.id}:${currFirstBody.id}` : '';
+  const bottomPairKey = currLastBody && nextPageFirstBody ? `${currLastBody.id}:${nextPageFirstBody.id}` : '';
+
   const transPaneEl = (
     <div
       ref={rightPaneRef}
@@ -1294,6 +1319,49 @@ export const PdfSyncView: React.FC<PdfSyncViewProps> = ({
       </div>
       {selectedSource?.page === currentPage && foundSource === false && (
         <p className="mb-2 text-xs text-[var(--r-muted)]">未在本页找到唯一对应的 PDF 原文</p>
+      )}
+
+      {currentPage > 1 && prevPageLastBody && currFirstBody && onMergeCrossPage && (
+        topBreakDetected ? (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-amber-50/90 px-3 py-2 text-xs text-amber-900">
+            <span className="inline-flex items-center gap-1.5">
+              <Link2 className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+              疑似承接第 {currentPage - 1} 页未完段落
+            </span>
+            <button
+              type="button"
+              disabled={Boolean(mergingPairKey)}
+              onClick={() => onMergeCrossPage(prevPageLastBody, currFirstBody)}
+              className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+            >
+              {mergingPairKey === topPairKey ? (
+                <>
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  合并重译中...
+                </>
+              ) : (
+                '合并到上页并重译'
+              )}
+            </button>
+          </div>
+        ) : (
+          <div className="mb-2 flex justify-end">
+            <button
+              type="button"
+              disabled={Boolean(mergingPairKey)}
+              onClick={() => onMergeCrossPage(prevPageLastBody, currFirstBody)}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-[var(--r-muted)] hover:bg-black/5 hover:text-[var(--r-accent)] disabled:opacity-50"
+              title="将本页首段手动合并到上一页末段并重译"
+            >
+              {mergingPairKey === topPairKey ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Link2 className="h-3 w-3" />
+              )}
+              ↳ 手动与第 {currentPage - 1} 页末段合并
+            </button>
+          </div>
+        )
       )}
 
       {!aiProcessed && paragraphs.length === 0 ? (
@@ -1359,6 +1427,49 @@ export const PdfSyncView: React.FC<PdfSyncViewProps> = ({
             );
           })}
         </div>
+      )}
+
+      {currentPage < pageCount && currLastBody && nextPageFirstBody && onMergeCrossPage && (
+        bottomBreakDetected ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-amber-50/90 px-3 py-2 text-xs text-amber-900">
+            <span className="inline-flex items-center gap-1.5">
+              <Link2 className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+              末段疑似跨页延续到第 {currentPage + 1} 页
+            </span>
+            <button
+              type="button"
+              disabled={Boolean(mergingPairKey)}
+              onClick={() => onMergeCrossPage(currLastBody, nextPageFirstBody)}
+              className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+            >
+              {mergingPairKey === bottomPairKey ? (
+                <>
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  合并重译中...
+                </>
+              ) : (
+                '合并下页首段并重译'
+              )}
+            </button>
+          </div>
+        ) : (
+          <div className="mt-2 flex justify-end">
+            <button
+              type="button"
+              disabled={Boolean(mergingPairKey)}
+              onClick={() => onMergeCrossPage(currLastBody, nextPageFirstBody)}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-[var(--r-muted)] hover:bg-black/5 hover:text-[var(--r-accent)] disabled:opacity-50"
+              title="将下一页首段手动合并到本页末段并重译"
+            >
+              {mergingPairKey === bottomPairKey ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Link2 className="h-3 w-3" />
+              )}
+              ↳ 手动合并第 {currentPage + 1} 页首段
+            </button>
+          </div>
+        )
       )}
     </div>
   );

@@ -16,6 +16,7 @@ from ..services.ai_splitter import (
     build_explain_prompt,
     build_page_split_translate_prompt,
     build_single_paragraph_translate_prompt,
+    find_cross_page_candidates,
     get_adjacent_page_context,
     join_cross_page_text,
 )
@@ -645,26 +646,20 @@ class MergeCrossPageBody(BaseModel):
     retranslate: bool = True
 
 
-@router.post("/papers/{paper_id}/paragraphs/merge-cross-page")
-async def merge_cross_page_paragraphs(paper_id: str, body: MergeCrossPageBody):
-    if body.firstParagraphId == body.secondParagraphId:
-        raise HTTPException(status_code=400, detail="不能合并同一段落")
+class FixAllCrossPageBody(BaseModel):
+    providerId: Optional[str] = None
+    retranslate: bool = True
 
+
+async def _merge_cross_page_pair(
+    paper_id: str,
+    paper_title: str,
+    first: Any,
+    second: Any,
+    provider_id_override: Optional[str] = None,
+    retranslate: bool = True,
+) -> Dict[str, Any]:
     conn = get_connection()
-    paper = conn.execute("SELECT id, title FROM papers WHERE id = ?", (paper_id,)).fetchone()
-    first = conn.execute(
-        "SELECT * FROM paragraphs WHERE id = ? AND paper_id = ?",
-        (body.firstParagraphId, paper_id),
-    ).fetchone()
-    second = conn.execute(
-        "SELECT * FROM paragraphs WHERE id = ? AND paper_id = ?",
-        (body.secondParagraphId, paper_id),
-    ).fetchone()
-    if not paper or not first or not second:
-        raise HTTPException(status_code=404, detail="待合并的段落不存在")
-    if int(second["page"]) != int(first["page"]) + 1:
-        raise HTTPException(status_code=400, detail="仅支持合并相邻跨页的两个段落")
-
     merged_source = join_cross_page_text(first["source_text"] or "", second["source_text"] or "")
     merged_hash = hash_text(merged_source)
     notes = [n.strip() for n in (first["note"] or "", second["note"] or "") if n.strip()]
@@ -676,8 +671,8 @@ async def merge_cross_page_paragraphs(paper_id: str, body: MergeCrossPageBody):
     provider_id = first["provider_id"] or ""
     model = first["model"] or ""
 
-    if body.retranslate:
-        provider = _resolve_provider(body.providerId)
+    if retranslate:
+        provider = _resolve_provider(provider_id_override)
         if provider:
             prev_para = conn.execute(
                 "SELECT source_text, translated_text FROM paragraphs WHERE paper_id = ? AND page = ? AND idx = ?",
@@ -693,7 +688,7 @@ async def merge_cross_page_paragraphs(paper_id: str, body: MergeCrossPageBody):
             ]
             system_prompt, user_prompt = build_single_paragraph_translate_prompt(
                 source_text=merged_source,
-                paper_title=paper["title"] or "",
+                paper_title=paper_title or "",
                 prev_text=prev_para["source_text"] if prev_para else "",
                 prev_translated=prev_para["translated_text"] if prev_para else "",
                 target_lang=settings.get("target_lang", "zh-CN"),
@@ -701,25 +696,22 @@ async def merge_cross_page_paragraphs(paper_id: str, body: MergeCrossPageBody):
                 custom_prompt=settings.get("custom_prompt", ""),
                 glossary_items=glossary,
             )
-            try:
-                if is_mt_protocol(provider["protocol"]):
-                    translated = (
-                        await translate_with_mt(
-                            provider,
-                            merged_source,
-                            target_lang=settings.get("target_lang", "zh-CN"),
-                            glossary_items=glossary,
-                            timeout_sec=45.0,
-                        )
-                    ).strip()
-                else:
-                    translated = (await complete_once(provider, system_prompt, user_prompt, timeout_sec=60.0)).strip()
-                if translated:
-                    merged_trans = translated
-                    provider_id = provider["id"]
-                    model = provider["model"]
-            except Exception as exc:
-                raise HTTPException(status_code=502, detail=f"合并重译失败（未改动原段落）: {exc}")
+            if is_mt_protocol(provider["protocol"]):
+                translated = (
+                    await translate_with_mt(
+                        provider,
+                        merged_source,
+                        target_lang=settings.get("target_lang", "zh-CN"),
+                        glossary_items=glossary,
+                        timeout_sec=45.0,
+                    )
+                ).strip()
+            else:
+                translated = (await complete_once(provider, system_prompt, user_prompt, timeout_sec=60.0)).strip()
+            if translated:
+                merged_trans = translated
+                provider_id = provider["id"]
+                model = provider["model"]
 
     now = _now()
     with db_tx() as wconn:
@@ -759,3 +751,115 @@ async def merge_cross_page_paragraphs(paper_id: str, body: MergeCrossPageBody):
 
     updated = conn.execute("SELECT * FROM paragraphs WHERE id = ?", (first["id"],)).fetchone()
     return {"merged": dict(updated), "deletedId": second["id"]}
+
+
+@router.get("/papers/{paper_id}/paragraphs/cross-page-candidates")
+def get_cross_page_candidates(paper_id: str):
+    conn = get_connection()
+    paper = conn.execute("SELECT id FROM papers WHERE id = ?", (paper_id,)).fetchone()
+    if not paper:
+        raise HTTPException(status_code=404, detail="文献不存在")
+    rows = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT id, page, idx, kind, source_text FROM paragraphs WHERE paper_id = ? ORDER BY page ASC, idx ASC",
+            (paper_id,),
+        ).fetchall()
+    ]
+    candidates = find_cross_page_candidates(rows)
+    return {
+        "count": len(candidates),
+        "candidates": [
+            {
+                "firstPage": int(first["page"]),
+                "secondPage": int(second["page"]),
+                "firstParagraphId": first["id"],
+                "secondParagraphId": second["id"],
+                "firstTail": (first["source_text"] or "").strip()[-80:],
+                "secondHead": (second["source_text"] or "").strip()[:80],
+            }
+            for first, second in candidates
+        ],
+    }
+
+
+@router.post("/papers/{paper_id}/paragraphs/fix-all-cross-page")
+async def fix_all_cross_page_paragraphs(paper_id: str, body: FixAllCrossPageBody):
+    conn = get_connection()
+    paper = conn.execute("SELECT id, title FROM papers WHERE id = ?", (paper_id,)).fetchone()
+    if not paper:
+        raise HTTPException(status_code=404, detail="文献不存在")
+    rows = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM paragraphs WHERE paper_id = ? ORDER BY page ASC, idx ASC",
+            (paper_id,),
+        ).fetchall()
+    ]
+    candidates = find_cross_page_candidates(rows)
+    if not candidates:
+        return {"fixed": 0, "failed": 0, "total": 0, "errors": []}
+
+    fixed = 0
+    errors: List[str] = []
+    # Descending page order ensures 3+ page chains fold cleanly into the earliest page
+    for first_cand, second_cand in reversed(candidates):
+        first = conn.execute(
+            "SELECT * FROM paragraphs WHERE id = ? AND paper_id = ?",
+            (first_cand["id"], paper_id),
+        ).fetchone()
+        second = conn.execute(
+            "SELECT * FROM paragraphs WHERE id = ? AND paper_id = ?",
+            (second_cand["id"], paper_id),
+        ).fetchone()
+        if not first or not second:
+            continue
+        if int(second["page"]) != int(first["page"]) + 1:
+            continue
+        try:
+            await _merge_cross_page_pair(
+                paper_id=paper_id,
+                paper_title=paper["title"] or "",
+                first=first,
+                second=second,
+                provider_id_override=body.providerId,
+                retranslate=body.retranslate,
+            )
+            fixed += 1
+        except Exception as exc:
+            errors.append(f"P{first['page']}→P{second['page']}: {exc}")
+
+    return {"fixed": fixed, "failed": len(errors), "total": len(candidates), "errors": errors}
+
+
+@router.post("/papers/{paper_id}/paragraphs/merge-cross-page")
+async def merge_cross_page_paragraphs(paper_id: str, body: MergeCrossPageBody):
+    if body.firstParagraphId == body.secondParagraphId:
+        raise HTTPException(status_code=400, detail="不能合并同一段落")
+
+    conn = get_connection()
+    paper = conn.execute("SELECT id, title FROM papers WHERE id = ?", (paper_id,)).fetchone()
+    first = conn.execute(
+        "SELECT * FROM paragraphs WHERE id = ? AND paper_id = ?",
+        (body.firstParagraphId, paper_id),
+    ).fetchone()
+    second = conn.execute(
+        "SELECT * FROM paragraphs WHERE id = ? AND paper_id = ?",
+        (body.secondParagraphId, paper_id),
+    ).fetchone()
+    if not paper or not first or not second:
+        raise HTTPException(status_code=404, detail="待合并的段落不存在")
+    if int(second["page"]) != int(first["page"]) + 1:
+        raise HTTPException(status_code=400, detail="仅支持合并相邻跨页的两个段落")
+
+    try:
+        return await _merge_cross_page_pair(
+            paper_id=paper_id,
+            paper_title=paper["title"] or "",
+            first=first,
+            second=second,
+            provider_id_override=body.providerId,
+            retranslate=body.retranslate,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"合并重译失败（未改动原段落）: {exc}")

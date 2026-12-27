@@ -476,6 +476,177 @@ class TestCrossPageContinuity(unittest.IsolatedAsyncioTestCase):
                 db_mod.DB_PATH = old_db_path
                 db_mod._initialized = old_init
 
+    def test_cross_page_detection_heuristics_and_skip_non_body(self):
+        from app.services.ai_splitter import (
+            find_cross_page_candidates,
+            join_cross_page_text,
+            looks_like_cross_page_break,
+        )
+
+        # Citation bracket without terminal period MUST be detected
+        self.assertTrue(
+            looks_like_cross_page_break(
+                "This phenomenon was reported previously [12]",
+                "Subsequent studies further confirmed the trend.",
+            )
+        )
+        self.assertTrue(
+            looks_like_cross_page_break(
+                "As shown in the ablation curve (Fig. 2)",
+                "The latency drops sharply after pruning.",
+            )
+        )
+        # Abbreviation ending with period
+        self.assertTrue(
+            looks_like_cross_page_break(
+                "Similar results were obtained by Zhang et al.",
+                "Moreover, our method requires less memory.",
+            )
+        )
+        # Hyphen break and lowercase continuation
+        self.assertTrue(
+            looks_like_cross_page_break(
+                "achieves high perfor-",
+                "mance on all benchmarks.",
+            )
+        )
+        self.assertTrue(
+            looks_like_cross_page_break(
+                "The encoder output is projected",
+                "into a shared latent space.",
+            )
+        )
+        # Chinese continuation & CJK join without ASCII space
+        self.assertTrue(
+            looks_like_cross_page_break(
+                "实验结果表明该方法在低资源场景下具有显著的",
+                "泛化能力与鲁棒性。",
+            )
+        )
+        self.assertEqual(
+            join_cross_page_text("该方法在低资源场景下具有显著的", "泛化能力。"),
+            "该方法在低资源场景下具有显著的泛化能力。",
+        )
+        # True sentence endings MUST NOT false-trigger
+        self.assertFalse(
+            looks_like_cross_page_break(
+                "This concludes the derivation.",
+                "Next we evaluate the model on ImageNet.",
+            )
+        )
+        self.assertFalse(
+            looks_like_cross_page_break(
+                'He termed this effect "saturation."',
+                "The remaining experiments follow the same setup.",
+            )
+        )
+        self.assertFalse(
+            looks_like_cross_page_break(
+                "All models converged within 20 epochs (see Table 1.)",
+                "Finally, we discuss limitations.",
+            )
+        )
+        self.assertFalse(
+            looks_like_cross_page_break(
+                "本节总结了核心实验结论。",
+                "下一节讨论局限性。",
+            )
+        )
+        # Skip trailing caption on page 1 and leading heading/caption on page 2
+        paras = [
+            {"id": "p1_b1", "page": 1, "idx": 0, "kind": "paragraph", "source_text": "The proposed architecture outperforms baselines [4]"},
+            {"id": "p1_cap", "page": 1, "idx": 1, "kind": "caption", "source_text": "Fig. 1. Overview of the pipeline."},
+            {"id": "p2_h", "page": 2, "idx": 0, "kind": "heading", "source_text": "TABLE I SUMMARY"},
+            {"id": "p2_b1", "page": 2, "idx": 1, "kind": "paragraph", "source_text": "because it preserves fine-grained spatial cues."},
+            {"id": "p2_b2", "page": 2, "idx": 2, "kind": "paragraph", "source_text": "Complete sentence on page two."},
+            {"id": "p3_b1", "page": 3, "idx": 0, "kind": "paragraph", "source_text": "Fresh paragraph on page three."},
+        ]
+        cands = find_cross_page_candidates(paras)
+        self.assertEqual([(a["id"], b["id"]) for a, b in cands], [("p1_b1", "p2_b1")])
+
+    async def test_cross_page_candidates_and_fix_all_three_page_chain(self):
+        import app.db as db_mod
+        from app.routes.translate import (
+            FixAllCrossPageBody,
+            fix_all_cross_page_paragraphs,
+            get_cross_page_candidates,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "batch_merge.db"
+            old_db_path = db_mod.DB_PATH
+            old_init = db_mod._initialized
+            if hasattr(db_mod._local, "conn"):
+                db_mod._local.conn.close()
+                delattr(db_mod._local, "conn")
+
+            try:
+                db_mod.DB_PATH = db_path
+                db_mod._initialized = False
+                db_mod.init_db()
+                conn = db_mod.get_connection()
+                now = "2026-12-27T00:00:00Z"
+                conn.execute(
+                    "INSERT INTO papers (id, title, has_pdf, page_count, created_at, updated_at) VALUES ('pc1', 'Chain Paper', 1, 4, ?, ?)",
+                    (now, now),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO paragraphs (id, paper_id, page, idx, kind, source_text, translated_text, text_hash, note, is_bookmarked, created_at, updated_at)
+                    VALUES
+                      ('c1', 'pc1', 1, 0, 'paragraph', 'First chunk spans across [3]', '第一段', 'h1', 'N1', 0, ?, ?),
+                      ('c1_cap', 'pc1', 1, 1, 'caption', 'Fig. 1. Caption.', '图1', 'hc', '', 0, ?, ?),
+                      ('c2', 'pc1', 2, 0, 'paragraph', 'middle chunk continues with', '第二段', 'h2', 'N2', 1, ?, ?),
+                      ('c2_other', 'pc1', 2, 1, 'paragraph', 'Actually wait keep this separate', '第二页另一段', 'h2b', '', 0, ?, ?),
+                      ('c3', 'pc1', 3, 0, 'paragraph', 'and finishes cleanly.', '第三段', 'h3', '', 0, ?, ?),
+                      ('c3_tail', 'pc1', 3, 1, 'paragraph', 'Standalone sentence on page three.', '独立段。', 'h4', '', 0, ?, ?),
+                      ('c4', 'pc1', 4, 0, 'paragraph', 'New paragraph on page four.', '第四页新段。', 'h5', '', 0, ?, ?)
+                    """,
+                    (now, now, now, now, now, now, now, now, now, now, now, now, now, now),
+                )
+                # Simplify page 2 so c1 -> c2 -> c3 is a true 3-page chain
+                conn.execute("DELETE FROM paragraphs WHERE id = 'c2_other'")
+                conn.commit()
+
+                scan = get_cross_page_candidates("pc1")
+                self.assertEqual(scan["count"], 2)
+                self.assertEqual(
+                    [(c["firstParagraphId"], c["secondParagraphId"]) for c in scan["candidates"]],
+                    [("c1", "c2"), ("c2", "c3")],
+                )
+
+                res = await fix_all_cross_page_paragraphs(
+                    "pc1",
+                    FixAllCrossPageBody(retranslate=False),
+                )
+                self.assertEqual(res["total"], 2)
+                self.assertEqual(res["fixed"], 2)
+                self.assertEqual(res["failed"], 0)
+
+                merged = conn.execute("SELECT source_text, note, is_bookmarked FROM paragraphs WHERE id = 'c1'").fetchone()
+                self.assertEqual(
+                    merged["source_text"],
+                    "First chunk spans across [3] middle chunk continues with and finishes cleanly.",
+                )
+                self.assertEqual(merged["note"], "N1\nN2")
+                self.assertEqual(merged["is_bookmarked"], 1)
+
+                # c2 and c3 deleted, c3_tail re-indexed to 0 on page 3, c4 untouched
+                p3_rows = conn.execute(
+                    "SELECT id, idx FROM paragraphs WHERE paper_id = 'pc1' AND page = 3 ORDER BY idx ASC"
+                ).fetchall()
+                self.assertEqual([(r["id"], r["idx"]) for r in p3_rows], [("c3_tail", 0)])
+                p4_rows = conn.execute(
+                    "SELECT id FROM paragraphs WHERE paper_id = 'pc1' AND page = 4"
+                ).fetchall()
+                self.assertEqual([r["id"] for r in p4_rows], ["c4"])
+            finally:
+                if hasattr(db_mod._local, "conn"):
+                    db_mod._local.conn.close()
+                    delattr(db_mod._local, "conn")
+                db_mod.DB_PATH = old_db_path
+                db_mod._initialized = old_init
+
 
 if __name__ == "__main__":
     unittest.main()

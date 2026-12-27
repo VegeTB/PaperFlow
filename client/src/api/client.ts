@@ -442,6 +442,26 @@ export const api = {
       `/api/papers/${encodeURIComponent(paperId)}/paragraphs/merge-cross-page`,
       { method: 'POST', body: JSON.stringify(payload) }
     ),
+  getCrossPageCandidates: (paperId: string) =>
+    request<{
+      count: number;
+      candidates: Array<{
+        firstPage: number;
+        secondPage: number;
+        firstParagraphId: string;
+        secondParagraphId: string;
+        firstTail: string;
+        secondHead: string;
+      }>;
+    }>(`/api/papers/${encodeURIComponent(paperId)}/paragraphs/cross-page-candidates`),
+  fixAllCrossPageParagraphs: (
+    paperId: string,
+    payload: { providerId?: string; retranslate?: boolean }
+  ) =>
+    request<{ fixed: number; failed: number; total: number; errors: string[] }>(
+      `/api/papers/${encodeURIComponent(paperId)}/paragraphs/fix-all-cross-page`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
   extractAiMetadata: (id: string, providerId?: string) =>
     request<Paper>(`/api/papers/${encodeURIComponent(id)}/ai-metadata`, {
       method: 'POST',

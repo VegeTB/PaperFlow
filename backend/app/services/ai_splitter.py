@@ -64,6 +64,20 @@ def _glossary_block(text: str, glossary_items: List[Dict[str, Any]]) -> str:
     return "\n\n请严格遵循以下术语对照：\n" + "\n".join(lines)
 
 
+_CJK_CHAR_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+_ABBREV_END_RE = re.compile(
+    r"(?:^|[\s(（\[])(?:fig|figs|eq|eqs|ref|refs|sec|tab|no|vs|al|e\.g|i\.e|et\s+al|dr|prof|mr|mrs|ms|cf|approx)\.$",
+    re.IGNORECASE,
+)
+_HEADING_LIKE_START_RE = re.compile(
+    r"^(?:\d+(?:\.\d+)*\s+[A-Z\u4e00-\u9fff]|(?:Figure|Fig\.|Table|Algorithm|Theorem|Lemma|Definition|Section|Sec\.)\s*\d+|(?:图|表|算法|定理|引理|定义)\s*\d+)",
+)
+_SENTENCE_END_CHARS = set(".!?。！？:：;；")
+_CLOSING_WRAP_CHARS = set("\"'”’」』）】)]")
+_CN_NON_TERMINAL_END = set("，、；：,;")
+_CN_OPENING_START = set("（《“「『(")
+
+
 def join_cross_page_text(first_text: str, second_text: str) -> str:
     """Join two paragraphs split across a page break, removing trailing soft hyphens."""
     a = (first_text or "").strip()
@@ -72,9 +86,104 @@ def join_cross_page_text(first_text: str, second_text: str) -> str:
         return b
     if not b:
         return a
-    if re.search(r"[A-Za-z]-$", a) and re.match(r"^[a-z]", b):
+    if re.search(r"[A-Za-z][-\u2010]$", a) and re.match(r"^[a-z]", b):
         return a[:-1] + b
+    # Avoid injecting an ASCII space between adjacent CJK characters/punctuation
+    if (_CJK_CHAR_RE.search(a[-1]) or a[-1] in "，。、；：！？）》”’」』") and (
+        _CJK_CHAR_RE.search(b[0]) or b[0] in _CN_OPENING_START
+    ):
+        return a + b
     return f"{a} {b}"
+
+
+def _has_true_sentence_end(text: str) -> bool:
+    """Return True only when text clearly terminates a sentence (bare `]` / `)` like `[12]` is NOT terminal)."""
+    s = (text or "").strip()
+    if not s:
+        return False
+    # Common academic abbreviations ending with '.' are usually mid-sentence
+    if _ABBREV_END_RE.search(s):
+        return False
+    last = s[-1]
+    if last in _SENTENCE_END_CHARS:
+        return True
+    if last in _CLOSING_WRAP_CHARS:
+        # Walk backwards through consecutive closing quotes/brackets to check the char inside
+        i = len(s) - 1
+        while i >= 0 and s[i] in _CLOSING_WRAP_CHARS:
+            i -= 1
+        if i >= 0 and s[i] in _SENTENCE_END_CHARS:
+            return True
+        return False
+    return False
+
+
+def looks_like_cross_page_break(prev_text: str, next_text: str) -> bool:
+    """Heuristically decide whether two body paragraphs on adjacent pages belong to one broken paragraph."""
+    a = (prev_text or "").strip()
+    b = (next_text or "").strip()
+    if not a or not b:
+        return False
+
+    # 1. Hyphenated word split across page boundary
+    if a[-1] in ("-", "\u2010") and re.match(r"^[A-Za-z]", b):
+        return True
+
+    # 2. Explicit lowercase / continuation punctuation start on next page
+    if re.match(r"^[a-z,;)]", b):
+        return True
+
+    # 3. Chinese continuation: ends with CJK char or Chinese non-terminal comma/pause
+    if (bool(_CJK_CHAR_RE.search(a[-1])) or a[-1] in _CN_NON_TERMINAL_END) and (
+        bool(_CJK_CHAR_RE.search(b[0])) or b[0] in _CN_OPENING_START
+    ):
+        return True
+
+    # 4. Missing true sentence-ending punctuation (handles `[12]` / `(Fig. 2)` / abbreviations)
+    if not _has_true_sentence_end(a):
+        if not _HEADING_LIKE_START_RE.match(b):
+            return True
+
+    return False
+
+
+def find_cross_page_candidates(paragraphs: List[Dict[str, Any]]) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    """
+    Scan all pages of a paper and find candidate cross-page broken body paragraph pairs.
+    Skips trailing/leading captions, headings, titles, and references on page boundaries.
+    """
+    by_page: Dict[int, List[Dict[str, Any]]] = {}
+    for p in paragraphs:
+        pg = int(p.get("page") or 0)
+        if pg <= 0:
+            continue
+        by_page.setdefault(pg, []).append(p)
+
+    for pg in by_page:
+        by_page[pg].sort(key=lambda r: int(r.get("idx") or 0))
+
+    candidates: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+    for pg in sorted(by_page.keys()):
+        next_pg = pg + 1
+        if next_pg not in by_page:
+            continue
+        curr_body = [
+            p
+            for p in by_page[pg]
+            if (p.get("kind") or "paragraph") == "paragraph" and (p.get("source_text") or "").strip()
+        ]
+        next_body = [
+            p
+            for p in by_page[next_pg]
+            if (p.get("kind") or "paragraph") == "paragraph" and (p.get("source_text") or "").strip()
+        ]
+        if not curr_body or not next_body:
+            continue
+        first = curr_body[-1]
+        second = next_body[0]
+        if looks_like_cross_page_break(first.get("source_text") or "", second.get("source_text") or ""):
+            candidates.append((first, second))
+    return candidates
 
 
 def get_adjacent_page_context(conn: Any, paper_id: str, page_num: int) -> Tuple[str, str]:

@@ -46,6 +46,12 @@ import { ReaderSidebar, type SidebarTab } from './ReaderSidebar';
 import { SplitHandle } from '../SplitHandle';
 import { renderHighlightedText } from './highlightText';
 import type { CopilotContext, CopilotQuote } from '../CopilotDialog';
+import {
+  findCrossPageCandidates,
+  findFirstBodyParagraph,
+  findLastBodyParagraph,
+  looksLikeCrossPageBreak,
+} from '../../utils/crossPage';
 
 const PREFS_KEY = 'paperflow_reader_prefs_v2';
 
@@ -72,21 +78,6 @@ interface ReaderViewProps {
   onAskCopilotQuote: (quote: CopilotQuote, context?: CopilotContext) => void;
   externalNoteInsert?: { id: number; paperId: string; markdown: string } | null;
   onConsumeExternalNoteInsert?: () => void;
-}
-
-function looksLikeCrossPageBreak(
-  prevPara: Paragraph | undefined,
-  nextPara: Paragraph | undefined
-): boolean {
-  if (!prevPara || !nextPara) return false;
-  if (prevPara.kind !== 'paragraph' || nextPara.kind !== 'paragraph') return false;
-  const a = (prevPara.source_text || '').trim();
-  const b = (nextPara.source_text || '').trim();
-  if (!a || !b) return false;
-  const lastChar = a[a.length - 1];
-  const lacksEndPunct = !'.!?。！？:"\'”’)]'.includes(lastChar);
-  const startsContinuation = /^[a-z,;)]/.test(b);
-  return lacksEndPunct || startsContinuation;
 }
 
 const FIELD_BADGES: Record<SearchMatch['field'], { label: string; cls: string }> = {
@@ -129,6 +120,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const didInitialScrollRef = useRef<boolean>(false);
   const prevViewModeRef = useRef<ReaderPreferences['viewMode'] | null>(null);
   const [mergingPairKey, setMergingPairKey] = useState<string | null>(null);
+  const [fixingAllCrossPage, setFixingAllCrossPage] = useState(false);
 
   const [prefs, setPrefs] = useState<ReaderPreferences>(loadPrefs);
   const [notesMode, setNotesMode] = useState(false);
@@ -310,6 +302,11 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     return map;
   }, [allParagraphs]);
 
+  const crossPageCandidates = useMemo(
+    () => findCrossPageCandidates(paragraphsByPage),
+    [paragraphsByPage]
+  );
+
   const summaryMap = useMemo(() => {
     const map = new Map<number, PageSummary>();
     for (const s of pagesSummary) map.set(s.page, s);
@@ -484,6 +481,43 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     },
     [paper.id, activeProviderId, providers.length, mergingPairKey, flashHighlight]
   );
+
+  const handleFixAllCrossPage = useCallback(async () => {
+    if (fixingAllCrossPage || aiRunning || mergingPairKey || crossPageCandidates.length === 0) return;
+    const count = crossPageCandidates.length;
+    const ok = window.confirm(
+      `检测到 ${count} 处跨页断段，是否仅对这 ${count} 处执行合并并重译？（不会重译整篇论文）`
+    );
+    if (!ok) return;
+    setFixingAllCrossPage(true);
+    setAiError('');
+    try {
+      const res = await api.fixAllCrossPageParagraphs(paper.id, {
+        providerId: activeProviderId,
+        retranslate: providers.length > 0,
+      });
+      await refreshSummariesAndParagraphs();
+      if (res.failed > 0) {
+        setAiStatusMsg(`已修复 ${res.fixed} 处跨页断段，${res.failed} 处失败`);
+        setAiError(res.errors.join('；'));
+      } else {
+        setAiStatusMsg(`已修复 ${res.fixed} 处跨页断段`);
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setFixingAllCrossPage(false);
+    }
+  }, [
+    fixingAllCrossPage,
+    aiRunning,
+    mergingPairKey,
+    crossPageCandidates.length,
+    paper.id,
+    activeProviderId,
+    providers.length,
+    refreshSummariesAndParagraphs,
+  ]);
 
   const jumpToPage = useCallback(
     (pageNum: number, fromScroll = false) => {
@@ -1217,6 +1251,22 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 <PlayCircle className="h-3.5 w-3.5" />
                 后台整篇翻译
               </button>
+              {crossPageCandidates.length > 0 && (
+                <button
+                  type="button"
+                  disabled={fixingAllCrossPage || Boolean(mergingPairKey)}
+                  onClick={() => void handleFixAllCrossPage()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-400/80 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                  title="仅扫描并合并修复检测到的跨页断段并重译，不会重译整篇论文"
+                >
+                  {fixingAllCrossPage ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Link2 className="h-3.5 w-3.5" />
+                  )}
+                  {fixingAllCrossPage ? '修复跨页中...' : `修复跨页 (${crossPageCandidates.length})`}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void handleAiSplitPage('split_only', currentPage)}
@@ -1527,6 +1577,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             onTranslate={handleTranslateOne}
             onUpdateParagraph={handleUpdateParagraph}
             onTriggerAiPage={() => void handleAiSplitPage('split_and_translate', currentPage)}
+            prevPageLastBody={findLastBodyParagraph(paragraphsByPage.get(currentPage - 1) || [])}
+            nextPageFirstBody={findFirstBodyParagraph(paragraphsByPage.get(currentPage + 1) || [])}
+            mergingPairKey={mergingPairKey}
+            onMergeCrossPage={(first, second) => void handleMergeCrossPage(first, second)}
             notesMode={notesMode}
             externalNoteInsert={
               externalNoteInsert && externalNoteInsert.paperId === paper.id
@@ -1564,8 +1618,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   const rawText = rawPreviews[pg];
                   const rawLoading = Boolean(loadingRawPages[pg]);
                   const prevPageParas = pg > 1 ? paragraphsByPage.get(pg - 1) || [] : [];
-                  const prevLastPara = prevPageParas.length > 0 ? prevPageParas[prevPageParas.length - 1] : undefined;
-                  const currFirstPara = paras.length > 0 ? paras[0] : undefined;
+                  const prevLastPara = findLastBodyParagraph(prevPageParas);
+                  const currFirstPara = findFirstBodyParagraph(paras);
                   const showCrossPageMerge =
                     prevLastPara && currFirstPara && looksLikeCrossPageBreak(prevLastPara, currFirstPara);
                   const pairKey = showCrossPageMerge ? `${prevLastPara.id}:${currFirstPara.id}` : '';
