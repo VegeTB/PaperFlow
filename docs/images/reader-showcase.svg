@@ -1,155 +1,283 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 520" width="1120" height="520">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 560" width="1160" height="560">
   <defs>
-    <filter id="card" x="-2%" y="-2%" width="104%" height="104%">
+    <linearGradient id="cobaltBtn" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#4f46e5"/>
+    </linearGradient>
+    <linearGradient id="guideBg" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#eff6ff"/>
+      <stop offset="52%" stop-color="#eef2ff"/>
+      <stop offset="100%" stop-color="#f0fdfa"/>
+    </linearGradient>
+    <filter id="card" x="-2%" y="-2%" width="104%" height="106%">
       <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#0f172a" flood-opacity="0.1"/>
+    </filter>
+    <filter id="bubbleShadow" x="-10%" y="-20%" width="120%" height="150%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0f172a" flood-opacity="0.16"/>
     </filter>
   </defs>
 
-  <rect width="1120" height="520" rx="20" fill="#eef2f6"/>
+  <rect width="1160" height="560" rx="20" fill="#eef2f6"/>
 
-  <!-- Browser Window -->
-  <g transform="translate(32, 24)" filter="url(#card)">
-    <rect width="1056" height="472" rx="14" fill="#ffffff" stroke="#cbd5e1"/>
+  <!-- Browser Window (1100 x 516) -->
+  <g transform="translate(30, 22)" filter="url(#card)">
+    <rect width="1100" height="516" rx="14" fill="#ffffff" stroke="#cbd5e1"/>
 
-    <!-- Top Chrome -->
-    <rect width="1056" height="42" rx="14" fill="#f8fafc"/>
-    <rect y="28" width="1056" height="14" fill="#f8fafc"/>
-    <line x1="0" y1="42" x2="1056" y2="42" stroke="#e2e8f0"/>
-    <circle cx="22" cy="21" r="5" fill="#fb7185"/>
-    <circle cx="40" cy="21" r="5" fill="#fbbf24"/>
-    <circle cx="58" cy="21" r="5" fill="#34d399"/>
+    <!-- Top Header (h=44) -->
+    <rect width="1100" height="44" rx="14" fill="#f8fafc"/>
+    <rect y="30" width="1100" height="14" fill="#f8fafc"/>
+    <line x1="0" y1="44" x2="1100" y2="44" stroke="#e2e8f0"/>
+    <circle cx="20" cy="22" r="5" fill="#fb7185"/>
+    <circle cx="36" cy="22" r="5" fill="#fbbf24"/>
+    <circle cx="52" cy="22" r="5" fill="#34d399"/>
 
-    <!-- Header bar buttons -->
-    <rect x="86" y="10" width="54" height="22" rx="6" fill="#eff6ff" stroke="#bfdbfe"/>
-    <text x="113" y="25" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11" font-weight="600" fill="#2563eb">目录</text>
-    <text x="156" y="25" font-family="-apple-system, sans-serif" font-size="12" font-weight="700" fill="#0f172a">Attention Is All You Need</text>
+    <rect x="74" y="10" width="70" height="24" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="109" y="26" text-anchor="middle" font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11" font-weight="600" fill="#334155">← 文献库</text>
 
-    <rect x="650" y="10" width="56" height="22" rx="6" fill="#fef3c7" stroke="#fcd34d"/>
-    <text x="678" y="25" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11" font-weight="600" fill="#92400e">检索</text>
+    <rect x="152" y="10" width="66" height="24" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="176" y="26" text-anchor="middle" font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11" font-weight="600" fill="#334155">目录</text>
+    <rect x="194" y="14" width="18" height="16" rx="8" fill="#dbeafe"/>
+    <text x="203" y="25" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="10" font-weight="700" fill="#1d4ed8">3</text>
 
-    <rect x="716" y="10" width="194" height="22" rx="6" fill="#f1f5f9"/>
-    <rect x="719" y="12" width="62" height="18" rx="4" fill="#ffffff"/>
-    <text x="750" y="25" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="600" fill="#2563eb">1:1 分屏</text>
-    <text x="814" y="25" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" fill="#64748b">沉浸流</text>
-    <text x="875" y="25" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" fill="#64748b">原版PDF</text>
+    <line x1="228" y1="14" x2="228" y2="30" stroke="#cbd5e1"/>
+    <text x="240" y="26" font-family="-apple-system, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#0f172a">Attention Is All You Need</text>
 
-    <rect x="920" y="10" width="118" height="22" rx="6" fill="#4f46e5"/>
-    <text x="979" y="25" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="600" fill="#ffffff">后台整篇翻译</text>
+    <!-- Right Header Pills -->
+    <g font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11" font-weight="600">
+      <!-- Update alert pill -->
+      <rect x="652" y="10" width="88" height="24" rx="8" fill="#eff6ff" stroke="#60a5fa"/>
+      <circle cx="666" cy="22" r="3.5" fill="#2563eb"/>
+      <text x="703" y="26" text-anchor="middle" fill="#1d4ed8">新版本</text>
 
-    <!-- Search Bar -->
-    <rect x="0" y="42" width="1056" height="40" fill="#ffffff"/>
-    <line x1="0" y1="82" x2="1056" y2="82" stroke="#e2e8f0"/>
-    <rect x="240" y="49" width="420" height="26" rx="7" fill="#f8fafc" stroke="#93c5fd"/>
-    <text x="256" y="66" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11" fill="#0f172a">attention</text>
-    <rect x="672" y="50" width="168" height="24" rx="6" fill="#f1f5f9"/>
-    <rect x="674" y="52" width="46" height="20" rx="4" fill="#ffffff"/>
-    <text x="697" y="66" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="600" fill="#2563eb">全部</text>
-    <text x="748" y="66" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" fill="#64748b">原文/译文</text>
-    <text x="808" y="66" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" fill="#64748b">仅批注</text>
-    <text x="866" y="66" font-family="-apple-system, sans-serif" font-size="11" fill="#64748b">1 / 12</text>
+      <!-- Active Copilot pill -->
+      <rect x="748" y="10" width="78" height="24" rx="8" fill="#0d9488"/>
+      <text x="787" y="26" text-anchor="middle" fill="#ffffff">Copilot</text>
 
-    <!-- Left Sidebar (Outline / Thumbnails / Notes) -->
-    <rect x="0" y="82" width="224" height="390" fill="#f8fafc"/>
-    <line x1="224" y1="82" x2="224" y2="472" stroke="#e2e8f0"/>
-    <rect x="12" y="94" width="200" height="28" rx="7" fill="#e2e8f0" fill-opacity="0.6"/>
-    <text x="48" y="112" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11" fill="#64748b">大纲</text>
-    <rect x="80" y="97" width="64" height="22" rx="5" fill="#ffffff"/>
-    <text x="112" y="112" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11" font-weight="600" fill="#2563eb">缩略图</text>
-    <text x="178" y="112" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11" fill="#64748b">批注</text>
+      <!-- Notes pill -->
+      <rect x="834" y="10" width="80" height="24" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+      <text x="874" y="26" text-anchor="middle" fill="#334155">整理笔记</text>
 
-    <!-- Thumbnail cards -->
-    <g transform="translate(14, 136)">
-      <rect width="90" height="122" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="2"/>
-      <rect x="8" y="8" width="74" height="88" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-      <rect x="15" y="16" width="60" height="5" rx="2" fill="#334155" opacity="0.5"/>
-      <rect x="15" y="26" width="27" height="34" rx="2" fill="#cbd5e1" opacity="0.7"/>
-      <rect x="48" y="26" width="27" height="34" rx="2" fill="#cbd5e1" opacity="0.7"/>
-      <rect x="15" y="66" width="27" height="22" rx="2" fill="#cbd5e1" opacity="0.5"/>
-      <rect x="48" y="66" width="27" height="22" rx="2" fill="#cbd5e1" opacity="0.5"/>
-      <circle cx="77" cy="13" r="7" fill="#10b981"/>
-      <path d="M74 13 l2 2 l4 -4" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/>
-      <text x="45" y="112" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="600" fill="#2563eb">第 1 页</text>
+      <!-- Search pill -->
+      <rect x="922" y="10" width="60" height="24" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+      <text x="952" y="26" text-anchor="middle" fill="#334155">检索</text>
+
+      <!-- Compact utility icons -->
+      <circle cx="1008" cy="22" r="10" fill="#f1f5f9"/>
+      <text x="1008" y="26" text-anchor="middle" font-size="10" fill="#64748b">?</text>
+      <circle cx="1038" cy="22" r="10" fill="#f1f5f9"/>
+      <text x="1038" y="25" text-anchor="middle" font-size="10" fill="#64748b">↓</text>
+      <circle cx="1068" cy="22" r="10" fill="#f1f5f9"/>
+      <text x="1068" y="26" text-anchor="middle" font-size="10" fill="#64748b">⚙</text>
     </g>
 
-    <g transform="translate(118, 136)">
-      <rect width="90" height="122" rx="8" fill="#ffffff" stroke="#e2e8f0"/>
-      <rect x="8" y="8" width="74" height="88" rx="4" fill="#ffffff" stroke="#e2e8f0"/>
-      <rect x="15" y="16" width="27" height="44" rx="2" fill="#cbd5e1" opacity="0.65"/>
-      <rect x="48" y="16" width="27" height="44" rx="2" fill="#cbd5e1" opacity="0.65"/>
-      <rect x="15" y="66" width="60" height="22" rx="2" fill="#dbeafe" opacity="0.8"/>
-      <circle cx="77" cy="13" r="7" fill="#10b981"/>
-      <path d="M74 13 l2 2 l4 -4" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/>
-      <text x="45" y="112" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" fill="#475569">第 2 页</text>
+    <!-- 2nd Action Bar (y=44, h=42) -->
+    <rect y="44" width="1100" height="42" fill="#ffffff"/>
+    <line x1="0" y1="86" x2="1100" y2="86" stroke="#e2e8f0"/>
+    <g font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">
+      <rect x="16" y="52" width="24" height="26" rx="7" fill="#ffffff" stroke="#cbd5e1"/>
+      <text x="28" y="69" text-anchor="middle" fill="#475569">‹</text>
+      <rect x="46" y="52" width="108" height="26" rx="7" fill="#f8fafc" stroke="#cbd5e1"/>
+      <text x="100" y="69" text-anchor="middle" font-weight="600" fill="#0f172a">第 1 / 15 页 ✓</text>
+      <rect x="160" y="52" width="24" height="26" rx="7" fill="#ffffff" stroke="#cbd5e1"/>
+      <text x="172" y="69" text-anchor="middle" fill="#475569">›</text>
+      <rect x="194" y="55" width="90" height="20" rx="10" fill="#f1f5f9"/>
+      <text x="239" y="69" text-anchor="middle" font-size="10" font-weight="600" fill="#475569">已译 12/15 页</text>
+
+      <!-- Action buttons -->
+      <rect x="524" y="52" width="118" height="26" rx="7" fill="#f8fafc" stroke="#cbd5e1"/>
+      <text x="583" y="69" text-anchor="middle" fill="#334155">AI / 传统模型 ▾</text>
+
+      <rect x="650" y="51" width="98" height="28" rx="8" fill="url(#cobaltBtn)"/>
+      <text x="699" y="69" text-anchor="middle" font-weight="600" fill="#ffffff">重译第 1 页</text>
+
+      <rect x="756" y="51" width="108" height="28" rx="8" fill="#4f46e5"/>
+      <text x="810" y="69" text-anchor="middle" font-weight="600" fill="#ffffff">后台整篇翻译</text>
+
+      <rect x="872" y="51" width="102" height="28" rx="8" fill="#fffbeb" stroke="#f59e0b"/>
+      <text x="923" y="69" text-anchor="middle" font-weight="600" fill="#92400e">修复跨页 (2)</text>
+
+      <rect x="982" y="51" width="52" height="28" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+      <text x="1008" y="69" text-anchor="middle" fill="#334155">仅拆分</text>
+
+      <rect x="1040" y="51" width="44" height="28" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+      <text x="1062" y="69" text-anchor="middle" fill="#334155">选页</text>
     </g>
 
-    <!-- Outline preview under thumbnails -->
-    <g transform="translate(14, 276)">
-      <rect width="196" height="48" rx="8" fill="#fefce8" stroke="#fde68a"/>
-      <text x="12" y="19" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="700" fill="#92400e">批注速览 · P1 ¶3</text>
-      <text x="12" y="36" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" fill="#78350f">自注意力并行度显著优于 RNN…</text>
+    <!-- Guide Strip (y=86, h=30) -->
+    <rect y="86" width="1100" height="30" fill="url(#guideBg)"/>
+    <line x1="0" y1="116" x2="1100" y2="116" stroke="#e2e8f0"/>
+    <g font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="10.5">
+      <rect x="16" y="92" width="38" height="18" rx="5" fill="#2563eb"/>
+      <text x="35" y="105" text-anchor="middle" font-weight="700" fill="#ffffff">指引</text>
+
+      <rect x="64" y="92" width="228" height="18" rx="9" fill="#ffffff" stroke="#bfdbfe"/>
+      <text x="178" y="105" text-anchor="middle" font-weight="500" fill="#334155">选中 PDF → 气泡批注 &amp; 联动译文</text>
+
+      <rect x="302" y="92" width="268" height="18" rx="9" fill="#ffffff" stroke="#c7d2fe"/>
+      <text x="436" y="105" text-anchor="middle" font-weight="500" fill="#334155">选中译文 → 轻底纹定位原文（点击取消）</text>
+
+      <rect x="580" y="92" width="222" height="18" rx="9" fill="#ffffff" stroke="#99f6e4"/>
+      <text x="691" y="105" text-anchor="middle" font-weight="500" fill="#334155">整理笔记 → 框选截图 &amp; 导出 Word</text>
     </g>
 
-    <g transform="translate(14, 336)">
-      <rect width="196" height="44" rx="8" fill="#ffffff" stroke="#e2e8f0"/>
-      <text x="12" y="18" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="600" fill="#334155">1. Introduction</text>
-      <text x="12" y="34" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" fill="#64748b">点击任意项自动跳转并高亮</text>
-    </g>
+    <!-- Main 3-Column Resizable Workspace (y=116, h=400) -->
+    <!-- Column 1: HiDPI Original PDF (x=0..396) -->
+    <rect x="0" y="116" width="396" height="400" fill="#f1f5f9"/>
+    <rect x="0" y="116" width="396" height="30" fill="#f8fafc"/>
+    <line x1="0" y1="146" x2="396" y2="146" stroke="#e2e8f0"/>
+    <text x="14" y="135" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11" font-weight="600" fill="#334155">原版 PDF（HiDPI 零压缩）</text>
+    <text x="382" y="135" text-anchor="end" font-family="-apple-system, sans-serif" font-size="10.5" fill="#64748b">−  125%  +</text>
 
-    <!-- Main Continuous Reading Pane -->
-    <g transform="translate(248, 98)">
-      <!-- Inline Page Header 1 -->
-      <rect width="784" height="34" rx="9" fill="#f8fafc" stroke="#e2e8f0"/>
-      <rect x="10" y="7" width="84" height="20" rx="5" fill="#dbeafe"/>
-      <text x="52" y="21" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="700" fill="#1d4ed8">第 1 / 15 页</text>
-      <text x="106" y="21" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11" fill="#059669">✓ 已拆分 9 段</text>
-      <rect x="706" y="6" width="68" height="22" rx="6" fill="#2563eb"/>
-      <text x="740" y="21" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="600" fill="#ffffff">重译本页</text>
+    <!-- PDF Paper Sheet -->
+    <rect x="18" y="158" width="360" height="342" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+    <!-- Paper Metadata (preserved, not translated) -->
+    <rect x="34" y="172" width="328" height="36" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="44" y="187" font-family="-apple-system, sans-serif" font-size="10.5" font-weight="700" fill="#334155">Vaswani et al. · NeurIPS 2017</text>
+    <rect x="274" y="178" width="80" height="16" rx="8" fill="#e2e8f0"/>
+    <text x="314" y="189" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="9" font-weight="600" fill="#475569">元信息已保留</text>
+    <text x="44" y="201" font-family="-apple-system, sans-serif" font-size="9" fill="#64748b">DOI: 10.48550/arXiv.1706.03762</text>
 
-      <!-- Highlighted 1:1 Split Row -->
-      <g transform="translate(0, 48)">
-        <rect width="784" height="128" rx="12" fill="#ffffff" stroke="#f59e0b" stroke-width="2"/>
-        <rect x="392" y="1" width="391" height="100" rx="11" fill="#eff6ff" fill-opacity="0.55"/>
-        <line x1="392" y1="0" x2="392" y2="101" stroke="#e2e8f0"/>
-        <line x1="0" y1="101" x2="784" y2="101" stroke="#e2e8f0"/>
+    <!-- Amber text-tint highlight + Floating Bubble -->
+    <rect x="34" y="224" width="328" height="44" rx="5" fill="#fef3c7" fill-opacity="0.72"/>
+    <text x="40" y="241" font-family="-apple-system, sans-serif" font-size="11" fill="#0f172a">We propose a new simple network architecture,</text>
+    <text x="40" y="259" font-family="-apple-system, sans-serif" font-size="11" fill="#0f172a">the Transformer, based solely on attention.</text>
 
-        <text x="18" y="26" font-family="-apple-system, sans-serif" font-size="12" fill="#0f172a">We propose a new simple network architecture,</text>
-        <text x="18" y="48" font-family="-apple-system, sans-serif" font-size="12" fill="#0f172a">the Transformer, based solely on</text>
-        <rect x="205" y="34" width="60" height="19" rx="4" fill="#fde68a"/>
-        <text x="209" y="48" font-family="-apple-system, sans-serif" font-size="12" font-weight="600" fill="#0f172a">attention</text>
-        <text x="270" y="48" font-family="-apple-system, sans-serif" font-size="12" fill="#0f172a">mechanisms,</text>
-        <text x="18" y="70" font-family="-apple-system, sans-serif" font-size="12" fill="#0f172a">dispensing with recurrence and convolutions entirely.</text>
-
-        <text x="410" y="26" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#1e293b">我们提出了一种全新的简洁网络架构——</text>
-        <text x="410" y="48" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#1e293b">Transformer，它完全基于注意力机制，</text>
-        <text x="410" y="70" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#1e293b">彻底摒弃了循环与卷积结构。</text>
-
-        <text x="18" y="118" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" fill="#64748b">¶1 · 重译 · 换模型 · 解读 · 复制 · 批注 · 书签</text>
+    <!-- Floating annotation bubble -->
+    <g transform="translate(52, 272)" filter="url(#bubbleShadow)">
+      <rect width="292" height="32" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+      <g font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="600">
+        <rect x="6" y="6" width="44" height="20" rx="6" fill="#fef3c7"/>
+        <text x="28" y="20" text-anchor="middle" fill="#92400e">荧光笔</text>
+        <text x="72" y="20" text-anchor="middle" fill="#475569">下划线</text>
+        <text x="110" y="20" text-anchor="middle" fill="#475569">批注</text>
+        <line x1="132" y1="9" x2="132" y2="23" stroke="#e2e8f0"/>
+        <circle cx="146" cy="16" r="5" fill="#fbbf24" stroke="#92400e" stroke-width="1"/>
+        <circle cx="162" cy="16" r="5" fill="#34d399"/>
+        <circle cx="178" cy="16" r="5" fill="#38bdf8"/>
+        <circle cx="194" cy="16" r="5" fill="#fb7185"/>
+        <circle cx="210" cy="16" r="5" fill="#a78bfa"/>
+        <line x1="224" y1="9" x2="224" y2="23" stroke="#e2e8f0"/>
+        <rect x="232" y="6" width="52" height="20" rx="6" fill="#f0fdfa" stroke="#99f6e4"/>
+        <text x="258" y="20" text-anchor="middle" fill="#0f766e">问 AI</text>
       </g>
-
-      <!-- Second Split Row -->
-      <g transform="translate(0, 192)">
-        <rect width="784" height="90" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
-        <rect x="392" y="1" width="391" height="88" rx="11" fill="#eff6ff" fill-opacity="0.45"/>
-        <line x1="392" y1="0" x2="392" y2="90" stroke="#e2e8f0"/>
-        <text x="18" y="30" font-family="-apple-system, sans-serif" font-size="12" fill="#334155">Experiments on two machine translation tasks show</text>
-        <text x="18" y="52" font-family="-apple-system, sans-serif" font-size="12" fill="#334155">these models to be superior in quality while being</text>
-        <text x="18" y="72" font-family="-apple-system, sans-serif" font-size="12" fill="#334155">more parallelizable.</text>
-
-        <text x="410" y="30" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#334155">两项机器翻译任务的实验表明，这类模型在翻译</text>
-        <text x="410" y="52" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#334155">质量上更为出色，同时具备更高的并行计算能力。</text>
-      </g>
-
-      <!-- Seamless Page 2 Connector Header -->
-      <g transform="translate(0, 300)">
-        <rect width="784" height="34" rx="9" fill="#f8fafc" stroke="#e2e8f0"/>
-        <rect x="10" y="7" width="84" height="20" rx="5" fill="#dbeafe"/>
-        <text x="52" y="21" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="700" fill="#1d4ed8">第 2 / 15 页</text>
-        <text x="106" y="21" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11" fill="#64748b">无极向下滚动自然衔接下一页</text>
-        <rect x="668" y="6" width="106" height="22" rx="6" fill="#2563eb"/>
-        <text x="721" y="21" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="600" fill="#ffffff">AI 拆分并翻译本页</text>
-      </g>
-
-      <text x="392" y="358" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11" fill="#94a3b8">点击「上一页 / 下一页」或缩略图会自动滚动至目标页顶端 · 原版 PDF 采用 HiDPI 超采样清晰渲染</text>
     </g>
+
+    <!-- Blue bidirectional sync tint on PDF -->
+    <rect x="34" y="318" width="328" height="48" rx="6" fill="#dbeafe" fill-opacity="0.72" stroke="#60a5fa"/>
+    <text x="42" y="337" font-family="-apple-system, sans-serif" font-size="11" fill="#0f172a">Experiments on two translation tasks show</text>
+    <text x="42" y="355" font-family="-apple-system, sans-serif" font-size="11" fill="#0f172a">superior quality and better parallelization.</text>
+
+    <!-- Skipped Figure Box -->
+    <rect x="34" y="382" width="328" height="100" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="5 4"/>
+    <rect x="268" y="392" width="84" height="18" rx="9" fill="#e2e8f0"/>
+    <text x="310" y="405" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="9.5" font-weight="600" fill="#475569">图片不翻译</text>
+    <rect x="76" y="416" width="60" height="46" rx="6" fill="#dbeafe" stroke="#93c5fd"/>
+    <rect x="168" y="416" width="60" height="46" rx="6" fill="#e0e7ff" stroke="#a5b4fc"/>
+    <path d="M136 439 h32" stroke="#64748b" stroke-width="1.5"/>
+    <text x="106" y="443" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="9.5" font-weight="600" fill="#1e40af">Encoder</text>
+    <text x="198" y="443" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="9.5" font-weight="600" fill="#3730a3">Decoder</text>
+
+    <!-- Resize handle 1 -->
+    <rect x="396" y="116" width="6" height="400" fill="#e2e8f0"/>
+    <rect x="398" y="296" width="2" height="40" rx="1" fill="#94a3b8"/>
+
+    <!-- Column 2: 1:1 Aligned Translation (x=402..790) -->
+    <rect x="402" y="116" width="388" height="400" fill="#ffffff"/>
+    <rect x="402" y="116" width="388" height="30" fill="#f8fafc"/>
+    <line x1="402" y1="146" x2="790" y2="146" stroke="#e2e8f0"/>
+    <text x="418" y="135" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11" font-weight="600" fill="#334155">第 1 页 · 1:1 对齐译文</text>
+    <text x="774" y="135" text-anchor="end" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" fill="#059669">✓ 已拆分 8 段</text>
+
+    <!-- Paragraph 1 -->
+    <rect x="416" y="158" width="360" height="70" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="430" y="180" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11.5" fill="#1e293b">我们提出了一种全新的简洁网络架构——Transformer，</text>
+    <text x="430" y="199" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11.5" fill="#1e293b">它完全基于注意力机制，摒弃了循环与卷积结构。</text>
+    <text x="430" y="217" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="9.5" fill="#64748b">¶1 · 定位原文 · 重译 · 引用 · 问 Copilot</text>
+
+    <!-- Paragraph 2 (Linked Blue Highlight) -->
+    <rect x="416" y="240" width="360" height="76" rx="10" fill="#eff6ff" stroke="#60a5fa" stroke-width="1.5"/>
+    <rect x="690" y="248" width="76" height="17" rx="8.5" fill="#dbeafe"/>
+    <text x="728" y="260" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="9" font-weight="700" fill="#1d4ed8">↔ 已联动原文</text>
+    <text x="430" y="269" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11.5" fill="#0f172a">两项机器翻译任务的实验表明，这类模型在</text>
+    <text x="430" y="288" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11.5" fill="#0f172a">质量上更优，同时具备更高的并行计算能力。</text>
+    <text x="430" y="306" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="9.5" fill="#2563eb">点击任意空白处取消双向高亮</text>
+
+    <!-- Preserved Markdown Table Card -->
+    <rect x="416" y="328" width="360" height="106" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="430" y="346" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="700" fill="#475569">表格保真渲染（Table 1 · 自动保留行列）</text>
+    <g transform="translate(430, 355)" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10">
+      <rect width="332" height="66" rx="6" fill="#ffffff" stroke="#cbd5e1"/>
+      <rect width="332" height="22" rx="6" fill="#f1f5f9"/>
+      <rect y="16" width="332" height="6" fill="#f1f5f9"/>
+      <line x1="0" y1="22" x2="332" y2="22" stroke="#cbd5e1"/>
+      <line x1="0" y1="44" x2="332" y2="44" stroke="#e2e8f0"/>
+      <line x1="132" y1="0" x2="132" y2="66" stroke="#e2e8f0"/>
+      <line x1="232" y1="0" x2="232" y2="66" stroke="#e2e8f0"/>
+      <text x="12" y="15" font-weight="700" fill="#334155">模型 Model</text>
+      <text x="182" y="15" text-anchor="middle" font-weight="700" fill="#334155">EN-DE BLEU</text>
+      <text x="282" y="15" text-anchor="middle" font-weight="700" fill="#334155">训练开销</text>
+      <text x="12" y="37" fill="#475569">ConvS2S</text>
+      <text x="182" y="37" text-anchor="middle" fill="#475569">25.2</text>
+      <text x="282" y="37" text-anchor="middle" fill="#475569">9.6×10¹⁸</text>
+      <text x="12" y="59" font-weight="600" fill="#0f172a">Transformer (Big)</text>
+      <text x="182" y="59" text-anchor="middle" font-weight="700" fill="#059669">28.4</text>
+      <text x="282" y="59" text-anchor="middle" fill="#475569">2.3×10¹⁹</text>
+    </g>
+
+    <!-- Cross-page merge hint -->
+    <rect x="416" y="446" width="360" height="54" rx="10" fill="#fffbeb" stroke="#fcd34d"/>
+    <text x="430" y="467" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10.5" font-weight="600" fill="#92400e">检测到跨页断段（P1 → P2）</text>
+    <text x="430" y="485" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="9.5" fill="#78350f">仅合并重译该断段，不重复消耗整篇 Token</text>
+    <rect x="690" y="460" width="74" height="26" rx="7" fill="#d97706"/>
+    <text x="727" y="477" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="600" fill="#ffffff">合并重译</text>
+
+    <!-- Resize handle 2 -->
+    <rect x="790" y="116" width="6" height="400" fill="#e2e8f0"/>
+    <rect x="792" y="296" width="2" height="40" rx="1" fill="#94a3b8"/>
+
+    <!-- Column 3: Non-blocking Docked Copilot (x=796..1100, w=304) -->
+    <rect x="796" y="116" width="304" height="400" fill="#f8fafc"/>
+    <rect x="796" y="116" width="304" height="36" fill="#f0fdfa"/>
+    <line x1="796" y1="152" x2="1100" y2="152" stroke="#99f6e4"/>
+    <text x="812" y="139" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="700" fill="#115e59">Copilot · 多会话记忆</text>
+    <rect x="1028" y="125" width="58" height="19" rx="9" fill="#ccfbf1"/>
+    <text x="1057" y="138" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="9.5" font-weight="600" fill="#0f766e">新会话</text>
+
+    <!-- Context scope selector -->
+    <g transform="translate(810, 162)" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="600">
+      <rect width="276" height="26" rx="7" fill="#e2e8f0" fill-opacity="0.7"/>
+      <rect x="3" y="3" width="64" height="20" rx="5" fill="#ffffff"/>
+      <text x="35" y="17" text-anchor="middle" fill="#0f766e">当前页</text>
+      <text x="103" y="17" text-anchor="middle" fill="#64748b">选定页</text>
+      <text x="169" y="17" text-anchor="middle" fill="#64748b">整篇</text>
+      <text x="236" y="17" text-anchor="middle" fill="#64748b">文献库</text>
+    </g>
+
+    <!-- Quote chip -->
+    <rect x="810" y="200" width="276" height="44" rx="8" fill="#ffffff" stroke="#99f6e4"/>
+    <text x="822" y="217" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="9.5" font-weight="700" fill="#0f766e">已引用：第 1 页 PDF 选区</text>
+    <text x="822" y="234" font-family="-apple-system, sans-serif" font-size="10" fill="#475569">"...based solely on attention mechanisms"</text>
+
+    <!-- User bubble -->
+    <rect x="854" y="254" width="232" height="32" rx="10" fill="#0d9488"/>
+    <text x="868" y="274" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10.5" fill="#ffffff">它相比 RNN 最大的优势是什么？</text>
+
+    <!-- Assistant Markdown bubble -->
+    <rect x="810" y="296" width="276" height="148" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="824" y="317" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10.5" font-weight="700" fill="#0f172a">核心优势（Markdown 渲染）</text>
+    <text x="824" y="338" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10.5" fill="#334155">1. 全序列并行训练，无时间步依赖</text>
+    <text x="824" y="357" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10.5" fill="#334155">2. 任意两词距离为 O(1)，利于长依赖</text>
+    <rect x="824" y="369" width="248" height="24" rx="5" fill="#f1f5f9"/>
+    <text x="834" y="385" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#334155">Attn(Q,K,V) = softmax(QKᵀ/√dₖ)V</text>
+    <rect x="824" y="405" width="94" height="24" rx="6" fill="#f0fdfa" stroke="#5eead4"/>
+    <text x="871" y="421" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="9.5" font-weight="600" fill="#0f766e">插入整理笔记</text>
+    <rect x="926" y="405" width="54" height="24" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+    <text x="953" y="421" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="9.5" fill="#475569">复制</text>
+
+    <!-- Composer -->
+    <rect x="810" y="458" width="276" height="44" rx="10" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="824" y="484" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10.5" fill="#94a3b8">继续追问（支持撤销重编）…</text>
+    <rect x="1032" y="467" width="44" height="26" rx="7" fill="#0d9488"/>
+    <text x="1054" y="484" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="600" fill="#ffffff">发送</text>
   </g>
 </svg>
