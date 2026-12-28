@@ -1,18 +1,113 @@
+import asyncio
 import html
 import ipaddress
 import re
 import socket
 from difflib import SequenceMatcher
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import quote, urljoin, urlparse
+from urllib.parse import quote, unquote, urljoin, urlparse
+from xml.etree import ElementTree
 
 import httpx
+import pymupdf
 
 from ..config import UNPAYWALL_EMAIL
 from .ris_parser import normalize_doi
 
 USER_AGENT = "PaperFlow/2.0 (mailto:paperflow@local; personal academic reader)"
 MAX_PDF_BYTES = 100 * 1024 * 1024
+EUROPE_PMC_SEARCH = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
+PMC_OA_ARCHIVE = "https://pmc-oa-opendata.s3.amazonaws.com/"
+_PMCID = re.compile(r"PMC[1-9]\d*", re.I)
+
+
+def _paper_doi(paper: Dict[str, Any]) -> str:
+    doi = normalize_doi(paper.get("doi") or "")
+    if not doi:
+        try:
+            url = urlparse(paper.get("url") or "")
+            if url.hostname in {"doi.org", "dx.doi.org"}:
+                doi = normalize_doi(unquote(url.path.lstrip("/")))
+        except ValueError:
+            pass
+    return doi if re.fullmatch(r"10\.\d{4,9}/[^\s]+", doi, re.I) else ""
+
+
+def _repository_ids(paper: Dict[str, Any]) -> Tuple[str, str]:
+    try:
+        url = urlparse(paper.get("url") or "")
+    except ValueError:
+        return "", ""
+    pmid = ""
+    pmcid = ""
+    if url.hostname == "pubmed.ncbi.nlm.nih.gov":
+        match = re.fullmatch(r"/([1-9]\d*)/?", url.path)
+        pmid = match[1] if match else ""
+    if url.hostname in {"pmc.ncbi.nlm.nih.gov", "www.ncbi.nlm.nih.gov", "europepmc.org"}:
+        match = re.search(r"/(PMC[1-9]\d*)(?:/|$)", url.path, re.I)
+        pmcid = match[1].upper() if match else ""
+    return pmid, pmcid
+
+
+async def _pmc_archive_pdfs(client: httpx.AsyncClient, pmcid: str) -> List[str]:
+    # The canonical object has the same versioned ID as its directory; ignore supplements.
+    try:
+        response = await client.get(PMC_OA_ARCHIVE, params={
+            "list-type": "2", "prefix": f"{pmcid}.", "delimiter": "/", "max-keys": 30,
+        })
+        response.raise_for_status()
+        root = ElementTree.fromstring(response.content)
+        versions = set()
+        for item in root.findall("./{*}CommonPrefixes/{*}Prefix"):
+            match = re.fullmatch(rf"{re.escape(pmcid)}\.([1-9]\d{{0,5}})/", item.text or "")
+            if match:
+                versions.add(int(match[1]))
+        return [urljoin(PMC_OA_ARCHIVE, f"{pmcid}.{v}/{pmcid}.{v}.pdf") for v in sorted(versions, reverse=True)[:3]]
+    except (httpx.HTTPError, ElementTree.ParseError):
+        return []
+
+
+async def _biomedical_oa_candidates(paper: Dict[str, Any]) -> List[Tuple[str, str]]:
+    doi = _paper_doi(paper)
+    pmid, pmcid = _repository_ids(paper)
+    candidates: List[Tuple[str, str]] = []
+    seen: set = set()
+    if not (doi or pmid or pmcid):
+        return candidates
+    async with httpx.AsyncClient(headers={"User-Agent": USER_AGENT}, timeout=httpx.Timeout(8, connect=4)) as client:
+        doi_q = doi.replace('"', "")
+        query = f"EXT_ID:{pmid} AND SRC:MED" if pmid else (f"PMCID:{pmcid}" if pmcid else f'DOI:"{doi_q}"')
+        try:
+            response = await client.get(EUROPE_PMC_SEARCH, params={
+                "query": query, "format": "json", "resultType": "core", "pageSize": 5,
+            })
+            response.raise_for_status()
+            results = (response.json().get("resultList") or {}).get("result") or []
+        except (httpx.HTTPError, ValueError, AttributeError):
+            results = []
+        repository_ids = {pmcid} if pmcid and not doi else set()
+        pdf_links: List[Optional[str]] = []
+        for item in results:
+            if not isinstance(item, dict):
+                continue
+            if doi and normalize_doi(item.get("doi") or "").lower() != doi.lower():
+                continue
+            if pmid and str(item.get("pmid") or "") != pmid:
+                continue
+            found_pmcid = str(item.get("pmcid") or "").upper()
+            if pmcid and found_pmcid != pmcid:
+                continue
+            if item.get("isOpenAccess") == "Y" and item.get("hasPDF") == "Y" and _PMCID.fullmatch(found_pmcid):
+                repository_ids.add(found_pmcid)
+            for link in (item.get("fullTextUrlList") or {}).get("fullTextUrl") or []:
+                if isinstance(link, dict) and link.get("availabilityCode") == "OA" and link.get("documentStyle") == "pdf":
+                    pdf_links.append(link.get("url"))
+        for repo_id in sorted(repository_ids)[:2]:
+            for url in await _pmc_archive_pdfs(client, repo_id):
+                _add_candidate(candidates, seen, url, "PMC Open Access")
+        for url in pdf_links:
+            _add_candidate(candidates, seen, url, "Europe PMC")
+    return candidates
 
 
 def _strip_tags(raw: str) -> str:
@@ -237,30 +332,39 @@ def validate_public_http_url(url: str) -> str:
 
 async def download_pdf_bytes(url: str, timeout_sec: float = 35.0) -> Optional[Tuple[bytes, str]]:
     """Download public URL (revalidating every redirect for SSRF) and verify %PDF- header."""
-    current_url = validate_public_http_url(url)
+    current_url = await asyncio.to_thread(validate_public_http_url, url)
     try:
         async with httpx.AsyncClient(
             headers={"User-Agent": USER_AGENT, "Accept": "application/pdf,*/*"},
             timeout=httpx.Timeout(timeout_sec, connect=12.0),
             follow_redirects=False,
         ) as client:
-            for _ in range(5):
-                r = await client.get(current_url)
-                if r.status_code in (301, 302, 303, 307, 308):
-                    location = r.headers.get("location")
-                    if not location:
+            for _ in range(6):
+                async with client.stream("GET", current_url) as r:
+                    if r.status_code in (301, 302, 303, 307, 308):
+                        location = r.headers.get("location")
+                        if not location:
+                            return None
+                        current_url = await asyncio.to_thread(validate_public_http_url, urljoin(current_url, location))
+                        continue
+                    if r.status_code != 200:
                         return None
-                    current_url = validate_public_http_url(urljoin(current_url, location))
-                    continue
-                if r.status_code < 200 or r.status_code >= 300:
-                    return None
-                data = r.content
-                if len(data) < 100 or len(data) > MAX_PDF_BYTES or not data.startswith(b"%PDF-"):
-                    return None
-                path_name = urlparse(current_url).path.rstrip("/").split("/")[-1] or "imported.pdf"
-                if not path_name.lower().endswith(".pdf"):
-                    path_name = f"{path_name}.pdf"
-                return data, path_name
+                    length = r.headers.get("content-length", "")
+                    if length.isdigit() and int(length) > MAX_PDF_BYTES:
+                        return None
+                    data = bytearray()
+                    async for chunk in r.aiter_bytes(chunk_size=64 * 1024):
+                        if len(data) + len(chunk) > MAX_PDF_BYTES:
+                            return None
+                        data.extend(chunk)
+                        if len(data) >= 5 and not data.startswith(b"%PDF-"):
+                            return None
+                    if len(data) < 100:
+                        return None
+                    path_name = urlparse(current_url).path.rstrip("/").split("/")[-1] or "imported.pdf"
+                    if not path_name.lower().endswith(".pdf"):
+                        path_name = f"{path_name}.pdf"
+                    return bytes(data), path_name
             return None
     except ValueError:
         raise
@@ -312,7 +416,7 @@ async def find_oa_pdf_candidates(paper: Dict[str, Any]) -> List[Tuple[str, str]]
     candidates: List[Tuple[str, str]] = []
     seen = set()
 
-    doi = normalize_doi(paper.get("doi") or "")
+    doi = _paper_doi(paper)
     title = (paper.get("title") or "").strip()
     arxiv_id = (paper.get("arxiv_id") or "").strip() or extract_arxiv_id(paper.get("url") or "") or ""
     raw_url = (paper.get("url") or "").strip()
@@ -360,7 +464,7 @@ async def find_oa_pdf_candidates(paper: Dict[str, Any]) -> List[Tuple[str, str]]
                     ):
                         _add_candidate(candidates, seen, cand, "OpenAlex")
                 for loc in oa_obj.get("locations") or []:
-                    if isinstance(loc, dict):
+                    if isinstance(loc, dict) and loc.get("is_oa") is True:
                         _add_candidate(candidates, seen, loc.get("pdf_url"), "OpenAlex")
         except Exception:
             pass
@@ -420,17 +524,55 @@ async def find_oa_pdf_candidates(paper: Dict[str, Any]) -> List[Tuple[str, str]]
 
 async def auto_fetch_oa_pdf_for_paper(
     paper: Dict[str, Any],
+    *,
+    metadata_pdf_url: Optional[str] = None,
 ) -> Tuple[Optional[Tuple[bytes, str]], str, int]:
-    """Try OA PDF candidates in order with SSRF protection. Returns ((bytes, filename), source, tried_count)."""
-    candidates = await find_oa_pdf_candidates(paper)
+    """Try known URLs, public biomedical repositories, then general OA indexes."""
     tried = 0
-    for url, source in candidates:
-        tried += 1
-        try:
-            dl = await download_pdf_bytes(url, timeout_sec=25.0)
-        except ValueError:
-            # SSRF guard rejected candidate; skip to next safely
-            continue
-        if dl:
-            return dl, source, tried
-    return None, "", tried
+    seen: set = set()
+
+    async def try_candidates(candidates):
+        nonlocal tried
+        for url, source in candidates:
+            if url in seen or tried >= 12:
+                continue
+            seen.add(url)
+            tried += 1
+            try:
+                # Large repository objects can keep making progress over slow links.
+                budget = 60 if source == "PMC Open Access" else 24
+                dl = await asyncio.wait_for(download_pdf_bytes(url, timeout_sec=16), timeout=budget)
+            except (ValueError, asyncio.TimeoutError):
+                continue
+            if dl and await asyncio.to_thread(_is_readable_pdf, dl[0]):
+                return dl, source, tried
+        return None
+
+    direct: List[Tuple[str, str]] = []
+    direct_seen: set = set()
+    raw_url = (paper.get("url") or "").strip()
+    arxiv_id = extract_arxiv_id(paper.get("arxiv_id") or "") or extract_arxiv_id(raw_url)
+    if arxiv_id:
+        _add_candidate(direct, direct_seen, f"https://arxiv.org/pdf/{arxiv_id}.pdf", "arXiv")
+    if raw_url.lower().split("?", 1)[0].endswith(".pdf"):
+        _add_candidate(direct, direct_seen, raw_url, "Direct URL")
+    _add_candidate(direct, direct_seen, metadata_pdf_url, "DOI metadata")
+    async def resolve():
+        for discover in (None, _biomedical_oa_candidates, find_oa_pdf_candidates):
+            result = await try_candidates(await discover(paper) if discover else direct)
+            if result:
+                return result
+        return None, "", tried
+
+    try:
+        return await asyncio.wait_for(resolve(), timeout=100)
+    except asyncio.TimeoutError:
+        return None, "", tried
+
+
+def _is_readable_pdf(data: bytes) -> bool:
+    try:
+        with pymupdf.open(stream=data, filetype="pdf") as doc:
+            return not doc.needs_pass and doc.page_count > 0 and not doc.load_page(0).rect.is_empty
+    except (RuntimeError, ValueError):
+        return False

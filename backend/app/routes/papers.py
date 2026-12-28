@@ -306,7 +306,8 @@ async def auto_fetch_pdf(paper_id: str, force: bool = Query(default=False)):
             "ok": False,
             "status": "not_found",
             "tried": tried,
-            "message": "未找到合法开放获取（OA）PDF，请通过学校机构库下载后手动上传",
+            "message": (f"已尝试 {tried} 个候选链接，但未取得可用 PDF，可从期刊或机构库下载后手动上传"
+                        if tried else "暂未发现可下载的 OA PDF，可从期刊或机构库下载后手动上传"),
             "paper": _hydrate_paper(paper_dict),
         }
 
@@ -499,8 +500,8 @@ async def import_doi(body: ImportDoiBody):
     )
 
     pdf_status = "not_requested"
-    if body.downloadOaPdf and oa_pdf_url:
-        dl = await download_pdf_bytes(oa_pdf_url, timeout_sec=25.0)
+    if body.downloadOaPdf:
+        dl, _, _ = await auto_fetch_oa_pdf_for_paper(meta, metadata_pdf_url=oa_pdf_url)
         if dl:
             pdf_bytes, fname = dl
             try:
@@ -510,8 +511,6 @@ async def import_doi(body: ImportDoiBody):
                 pdf_status = "parse_failed"
         else:
             pdf_status = "paywalled_or_unavailable"
-    elif body.downloadOaPdf:
-        pdf_status = "paywalled_or_unavailable"
 
     row = get_connection().execute("SELECT * FROM papers WHERE id = ?", (pid,)).fetchone()
     return {"paper": _hydrate_paper(dict(row)), "pdf_status": pdf_status}
