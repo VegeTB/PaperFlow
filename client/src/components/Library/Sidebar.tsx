@@ -12,6 +12,7 @@ import {
   Trash2,
   X,
   Circle,
+  ArrowUpCircle,
 } from 'lucide-react';
 import type { Folder, TagCount } from '../../types';
 
@@ -32,6 +33,8 @@ interface SidebarProps {
   onCreateFolder: (name: string, color: string) => Promise<void>;
   onDeleteFolder: (id: string) => Promise<void>;
   onOpenSettings: () => void;
+  onOpenUpdate?: () => void;
+  updateBadge?: string;
   onCloseMobile?: () => void;
   width?: number;
 }
@@ -53,6 +56,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCreateFolder,
   onDeleteFolder,
   onOpenSettings,
+  onOpenUpdate,
+  updateBadge,
   onCloseMobile,
   width,
 }) => {
@@ -287,7 +292,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      <div className="border-t border-slate-200 p-3">
+      <div className="space-y-1.5 border-t border-slate-200 p-3">
         <button
           type="button"
           onClick={() => { onOpenSettings(); onCloseMobile?.(); }}
@@ -305,6 +310,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {providerCount > 0 ? `${providerCount} 模型` : '未配置'}
           </span>
         </button>
+        {onOpenUpdate && (
+          <button
+            type="button"
+            onClick={() => { onOpenUpdate(); onCloseMobile?.(); }}
+            className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-2xs transition hover:border-blue-300 hover:bg-blue-50/40"
+          >
+            <span className="flex items-center gap-2">
+              <ArrowUpCircle className={`h-4 w-4 ${updateBadge ? 'text-blue-600' : 'text-slate-500'}`} />
+              检查更新
+            </span>
+            {updateBadge ? (
+              <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                v{updateBadge}
+              </span>
+            ) : (
+              <span className="text-[10px] text-slate-400">GitHub</span>
+            )}
+          </button>
+        )}
       </div>
     </aside>
   );

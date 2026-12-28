@@ -11,8 +11,18 @@ if (PROJECT_ROOT / ".env").exists():
 if (BACKEND_DIR / ".env").exists():
     load_dotenv(BACKEND_DIR / ".env")
 
+APP_VERSION = "2.12.0"
+
 PORT = int(os.getenv("PORT", "18100"))
 HOST = os.getenv("HOST", "127.0.0.1")
+
+GITHUB_REPO = os.getenv("GITHUB_REPO", "VegeTB/PaperFlow").strip() or "VegeTB/PaperFlow"
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
+ALLOW_SELF_UPDATE = os.getenv("ALLOW_SELF_UPDATE", "1").strip().lower() not in (
+    "0",
+    "false",
+    "no",
+)
 
 _raw_data_dir = os.getenv("DATA_DIR", str(PROJECT_ROOT / "data"))
 DATA_DIR = Path(_raw_data_dir).resolve()

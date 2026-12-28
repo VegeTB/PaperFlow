@@ -22,6 +22,8 @@ interface LibraryViewProps {
   copilotStreaming: boolean;
   onOpenReader: (paper: Paper) => void;
   onOpenSettings: () => void;
+  onOpenUpdate?: () => void;
+  updateBadge?: string;
   onOpenCopilot: (context: CopilotContext) => void;
   onToggleCopilot: (context: CopilotContext) => void;
   onSyncCopilotContext: (context: CopilotContext) => void;
@@ -33,6 +35,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   copilotStreaming,
   onOpenReader,
   onOpenSettings,
+  onOpenUpdate,
+  updateBadge,
   onToggleCopilot,
   onSyncCopilotContext,
 }) => {
@@ -347,6 +351,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             await Promise.all([loadMeta(), loadPapers()]);
           }}
           onOpenSettings={onOpenSettings}
+          onOpenUpdate={onOpenUpdate}
+          updateBadge={updateBadge}
           width={sidebarW}
         />
       </div>
@@ -381,6 +387,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 await Promise.all([loadMeta(), loadPapers()]);
               }}
               onOpenSettings={onOpenSettings}
+              onOpenUpdate={onOpenUpdate}
+              updateBadge={updateBadge}
               onCloseMobile={() => setMobileSidebarOpen(false)}
             />
           </div>

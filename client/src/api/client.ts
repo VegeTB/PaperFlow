@@ -112,7 +112,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export interface SSEEvent {
-  type: 'status' | 'paragraph' | 'delta' | 'done' | 'error' | 'start' | 'progress';
+  type: 'status' | 'paragraph' | 'delta' | 'done' | 'error' | 'start' | 'progress' | 'step';
   message?: string;
   paragraph?: Paragraph;
   delta?: string;
@@ -131,6 +131,16 @@ export interface SSEEvent {
   source?: string;
   attached?: number;
   not_found?: number;
+  step?: number;
+  totalSteps?: number;
+  stage?: string;
+  progress?: number;
+  targetVersion?: string;
+  targetTag?: string;
+  backupPath?: string;
+  pipInstalled?: boolean;
+  restarting?: boolean;
+  restartMode?: string;
 }
 
 export type PdfRect = [number, number, number, number];
@@ -241,7 +251,50 @@ export function triggerBlobDownload(filename: string, blob: Blob): void {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+export interface UpdateRuntimeEnv {
+  inDocker: boolean;
+  isSystemd: boolean;
+  canSelfUpdate: boolean;
+  restartMode: 'docker' | 'systemd' | 'self_spawn' | 'disabled';
+  platform: string;
+  githubRepo: string;
+  currentVersion: string;
+  projectRoot: string;
+}
+
+export interface UpdateCheckResponse {
+  currentVersion: string;
+  latestVersion: string;
+  latestTag: string;
+  hasUpdate: boolean;
+  releaseTitle: string;
+  releaseNotes: string;
+  publishedAt: string;
+  releaseUrl: string;
+  assetName: string;
+  assetSize: number;
+  hasChecksum: boolean;
+  env: UpdateRuntimeEnv;
+}
+
 export const api = {
+  // System health & updates
+  getHealth: async () => {
+    const res = await fetch(apiUrl('/api/health'), {
+      cache: 'no-store',
+      credentials: 'include',
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()) as { ok: boolean; version?: string; authRequired?: boolean };
+  },
+  checkSystemUpdate: (opts?: { force?: boolean; proxyUrl?: string }) => {
+    const sp = new URLSearchParams();
+    if (opts?.force) sp.set('force', 'true');
+    if (opts?.proxyUrl) sp.set('proxyUrl', opts.proxyUrl);
+    const qs = sp.toString();
+    return request<UpdateCheckResponse>(`/api/system/update/check${qs ? `?${qs}` : ''}`);
+  },
+
   // Auth
   authStatus: () => request<{ authRequired: boolean; authenticated: boolean }>('/api/auth/status'),
   login: async (password: string) => {

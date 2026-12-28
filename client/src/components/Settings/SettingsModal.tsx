@@ -6,6 +6,7 @@ import {
   Server,
   CheckCircle2,
   AlertCircle,
+  ArrowUpCircle,
   Loader2,
   LogOut,
 } from 'lucide-react';
@@ -30,6 +31,8 @@ interface SettingsModalProps {
   providers: Provider[];
   onClose: () => void;
   onRefreshProviders: () => Promise<void>;
+  onOpenUpdate?: () => void;
+  updateBadge?: string;
   onLoggedOut: () => void;
 }
 
@@ -40,6 +43,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   providers,
   onClose,
   onRefreshProviders,
+  onOpenUpdate,
+  updateBadge,
   onLoggedOut,
 }) => {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
@@ -178,6 +183,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </p>
                 )}
               </div>
+
+              {onOpenUpdate && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-900">版本与热更新</div>
+                    <div className="text-[11px] text-slate-500">
+                      从 GitHub Releases 检查新版本，自动备份数据库后一键热更新。
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenUpdate();
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100"
+                  >
+                    <ArrowUpCircle className="h-3.5 w-3.5" />
+                    {updateBadge ? `有新版本 v${updateBadge}` : '检查更新'}
+                  </button>
+                </div>
+              )}
 
               <div className="flex items-center justify-between rounded-xl border border-slate-200 p-4">
                 <div>

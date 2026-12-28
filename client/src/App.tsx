@@ -13,6 +13,7 @@ import { AuthGate } from './components/AuthGate';
 import { LibraryView } from './components/Library/LibraryView';
 import { ReaderView } from './components/Reader/ReaderView';
 import { SettingsModal, type SettingsTab } from './components/Settings/SettingsModal';
+import { UpdateModal } from './components/Settings/UpdateModal';
 import {
   CopilotDialog,
   type CopilotContext,
@@ -39,6 +40,8 @@ export default function App() {
   const [activePaper, setActivePaper] = useState<Paper | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('providers');
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const [updateAvailableVersion, setUpdateAvailableVersion] = useState('');
 
   // Persistent non-blocking docked Copilot state (shared across Library & all Papers)
   const [copilotOpen, setCopilotOpen] = useState(false);
@@ -207,6 +210,8 @@ export default function App() {
                 setActivePaper(paper);
               }}
               onOpenSettings={() => openSettings('providers')}
+              onOpenUpdate={() => setUpdateOpen(true)}
+              updateBadge={updateAvailableVersion}
               onOpenCopilot={handleOpenCopilot}
               onToggleCopilot={handleToggleCopilot}
               onSyncCopilotContext={setCopilotContext}
@@ -257,13 +262,24 @@ export default function App() {
         providers={providers}
         onClose={() => setSettingsOpen(false)}
         onRefreshProviders={refreshProviders}
+        onOpenUpdate={() => setUpdateOpen(true)}
+        updateBadge={updateAvailableVersion}
         onLoggedOut={() => {
           setSettingsOpen(false);
+          setUpdateOpen(false);
           setActivePaper(null);
           setCopilotOpen(false);
           setPendingQuote(null);
           setPendingNoteInsert(null);
           setNeedsAuth(true);
+        }}
+      />
+
+      <UpdateModal
+        open={updateOpen}
+        onClose={() => setUpdateOpen(false)}
+        onUpdateInfo={(info) => {
+          setUpdateAvailableVersion(info.hasUpdate ? info.latestVersion : '');
         }}
       />
     </>

@@ -8,9 +8,9 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .auth import is_auth_enabled
-from .config import CORS_ALLOWED_ORIGINS, FRONTEND_DIST_DIR, ensure_dirs
+from .config import APP_VERSION, CORS_ALLOWED_ORIGINS, FRONTEND_DIST_DIR, ensure_dirs
 from .db import checkpoint_and_close, init_db
-from .routes import auth, folders, papers, providers, translate, workspace
+from .routes import auth, folders, papers, providers, system, translate, workspace
 
 ensure_dirs()
 init_db()
@@ -24,7 +24,7 @@ async def lifespan(_app: FastAPI):
     checkpoint_and_close()
 
 
-app = FastAPI(title="PaperFlow API", version="2.11.2", lifespan=lifespan)
+app = FastAPI(title="PaperFlow API", version=APP_VERSION, lifespan=lifespan)
 
 # Allow configured origins (CORS_ALLOWED_ORIGINS), local dev, and Capacitor Android WebView
 app.add_middleware(
@@ -41,7 +41,7 @@ app.add_middleware(
 def health():
     return {
         "ok": True,
-        "version": "2.11.2",
+        "version": APP_VERSION,
         "authRequired": is_auth_enabled(),
         "time": datetime.now(timezone.utc).isoformat(),
     }
@@ -51,6 +51,7 @@ app.include_router(auth.router)
 app.include_router(papers.router)
 app.include_router(folders.router)
 app.include_router(providers.router)
+app.include_router(system.router)
 app.include_router(translate.router)
 app.include_router(workspace.router)
 

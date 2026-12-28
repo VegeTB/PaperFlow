@@ -32,7 +32,8 @@ self.addEventListener('fetch', (event) => {
 
   // These authenticated reads must not be served from a stale PWA cache.
   if (url.pathname.startsWith('/api/translate') || url.pathname.startsWith('/api/auth') ||
-      url.pathname.startsWith('/api/copilot') ||
+      url.pathname.startsWith('/api/copilot') || url.pathname.startsWith('/api/system') ||
+      url.pathname === '/api/health' ||
       /^\/api\/papers\/[^/]+\/(study-note(\/export-docx)?|pdf-marks|note-images(\/.*)?)$/.test(url.pathname)) {
     return;
   }

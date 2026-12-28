@@ -169,7 +169,7 @@ def create_tar_gz(bundle_dir: Path, tar_path: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--version", default="v2.11.2")
+    parser.add_argument("--version", default="v2.12.0")
     parser.add_argument("--out", default="release-dist")
     parser.add_argument("--deny-regex", default=os.getenv("RELEASE_DENY_REGEX", ""))
     args = parser.parse_args()

@@ -47,6 +47,8 @@
   - 支持 PDF 上传、`.ris` 批量导入（兼容 UTF-8 / GB18030）、DOI / arXiv 导入、文件夹分类、标签、阅读状态、合法开放获取（OA）PDF 自动下载。
   - **AI 大模型接口**：兼容 `OpenAI Responses`、`OpenAI Chat`、`Anthropic`、`Gemini` 及中转站（同时驱动 Copilot 对话与深度解析）。
   - **7 种非 AI 传统翻译引擎（省 Token / 可免费直连）**：内置 `Google 翻译（免密钥）`、`Bing 微软翻译（免密钥 / 可填 Azure Key）`、`MyMemory（免密钥开源记忆库）`、`DeepL Free`、`百度翻译开放平台`、`有道智云翻译` 与 `LibreTranslate（开源可自建）`，配合版面分栏规则实现零 AI 成本 1:1 拆分翻译。
+- **应用内检查更新与一键热更新**
+  侧栏左下角与「设置 → 服务器与账号」均提供**「检查更新」**窗口，手动检查 GitHub Releases 最新版本、查看更新说明；非 Docker 环境支持自动备份 SQLite 数据库、校验 `SHA256`、保留 `.env` / 文献 / 批注 / 笔记后一键热更新并自动重启服务（可选填临时 HTTP 代理）。
 
 <p align="center">
   <img src="docs/images/reader-showcase.svg" alt="PaperFlow Reader Preview" width="100%" />
@@ -68,8 +70,8 @@
 
 如果你不想克隆代码或安装 Node.js，直接去 **[GitHub Releases](https://github.com/VegeTB/PaperFlow/releases/latest)** 下载预构建好的快速部署压缩包即可：
 
-- **Windows / macOS**：下载 `PaperFlow-v2.11.2-QuickDeploy.zip`
-- **Linux / NAS**：下载 `PaperFlow-v2.11.2-QuickDeploy.tar.gz`
+- **Windows / macOS**：下载 `PaperFlow-v2.12.0-QuickDeploy.zip`
+- **Linux / NAS**：下载 `PaperFlow-v2.12.0-QuickDeploy.tar.gz`
 - **校验文件**：`SHA256SUMS.txt`（可选校验完整性）
 
 **使用方法（3 步搞定）：**
