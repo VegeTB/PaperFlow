@@ -295,48 +295,55 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      <div className="space-y-1.5 border-t border-slate-200/80 bg-white/70 p-3">
+      <div className="space-y-2 border-t border-slate-200/80 bg-white/80 p-3">
         <button
           type="button"
           onClick={() => { onOpenSettings(); onCloseMobile?.(); }}
-          className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:border-blue-300 hover:bg-blue-50/40"
+          className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-800 shadow-2xs transition hover:border-blue-300 hover:bg-blue-50/40"
         >
           <span className="flex items-center gap-2">
             <Settings className="h-4 w-4 text-slate-500" />
             AI 与翻译设置
           </span>
           <span
-            className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
-              providerCount > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
+            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+              providerCount > 0 ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70' : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
             }`}
           >
             {providerCount > 0 ? `${providerCount} 引擎` : '待配置'}
           </span>
         </button>
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-2 gap-2">
           {onOpenGuide && (
             <button
               type="button"
               onClick={() => { onOpenGuide(); onCloseMobile?.(); }}
-              className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-medium text-slate-700 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-50/40"
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200/80 bg-indigo-50/50 px-2.5 py-2.5 text-xs font-semibold text-indigo-700 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-100/70"
             >
-              <Compass className="h-3.5 w-3.5 text-indigo-500" />
-              使用指南
+              <Compass className="h-4 w-4 shrink-0 text-indigo-600" />
+              <span>使用指南</span>
             </button>
           )}
           {onOpenUpdate && (
             <button
               type="button"
               aria-label="检查更新"
+              title={updateBadge ? `发现新版本 v${updateBadge}，点击查看更新说明并热更新` : '检查 GitHub 最新版本并热更新'}
               onClick={() => { onOpenUpdate(); onCloseMobile?.(); }}
-              className={`flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-medium shadow-2xs transition ${
+              className={`relative flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-xs font-semibold shadow-2xs transition ${
                 updateBadge
-                  ? 'border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100'
+                  ? 'border-blue-400/90 bg-gradient-to-r from-blue-50 via-indigo-50 to-blue-50 text-blue-700 ring-2 ring-blue-500/20 hover:from-blue-100 hover:to-indigo-100'
                   : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/40'
               } ${onOpenGuide ? '' : 'col-span-2'}`}
             >
-              <ArrowUpCircle className={`h-3.5 w-3.5 ${updateBadge ? 'text-blue-600' : 'text-slate-500'}`} />
-              {updateBadge ? `v${updateBadge}` : '检查更新'}
+              {updateBadge && (
+                <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5" aria-hidden="true">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-500 opacity-75" />
+                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-blue-600 ring-2 ring-white" />
+                </span>
+              )}
+              <ArrowUpCircle className={`h-4 w-4 shrink-0 ${updateBadge ? 'text-blue-600' : 'text-slate-500'}`} />
+              <span className="truncate">{updateBadge ? `新 v${updateBadge}` : '检查更新'}</span>
             </button>
           )}
         </div>

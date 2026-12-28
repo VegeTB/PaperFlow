@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { api, streamSSE } from '../../api/client';
+import { api, streamSSE, type UpdateCheckResponse } from '../../api/client';
 import type { Folder, Paper, Provider, TagCount, TranslationJob } from '../../types';
 import { Sidebar, type LibraryFilter } from './Sidebar';
 import { PaperList } from './PaperList';
@@ -25,6 +25,9 @@ interface LibraryViewProps {
   onOpenGuide?: () => void;
   onOpenUpdate?: () => void;
   updateBadge?: string;
+  updateInfo?: UpdateCheckResponse | null;
+  showUpdateBanner?: boolean;
+  onDismissUpdateBanner?: () => void;
   onOpenCopilot: (context: CopilotContext) => void;
   onToggleCopilot: (context: CopilotContext) => void;
   onSyncCopilotContext: (context: CopilotContext) => void;
@@ -39,6 +42,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onOpenGuide,
   onOpenUpdate,
   updateBadge,
+  updateInfo,
+  showUpdateBanner,
+  onDismissUpdateBanner,
   onToggleCopilot,
   onSyncCopilotContext,
 }) => {
@@ -439,6 +445,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         onOpenCitation={(list) => setCitationPapers(list)}
         onOpenSettings={onOpenSettings}
         onOpenGuide={onOpenGuide}
+        onOpenUpdate={onOpenUpdate}
+        updateInfo={updateInfo}
+        showUpdateBanner={showUpdateBanner}
+        onDismissUpdateBanner={onDismissUpdateBanner}
         onOpenSidebarMobile={() => setMobileSidebarOpen(true)}
       />
 

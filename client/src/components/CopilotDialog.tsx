@@ -212,24 +212,30 @@ export function CopilotDialog({
     });
   }, []);
 
+  const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
+
   const persistMessages = useCallback(
-    async (
+    (
       sessionId: string,
       nextMsgs: CopilotStoredMessage[],
       autoTitle?: string,
       provId?: string
-    ) => {
-      try {
-        const detail = await api.syncCopilotSessionMessages(sessionId, {
-          messages: nextMsgs,
-          title: autoTitle,
-          lastProviderId: provId,
-        });
-        const { messages: _ignored, ...summary } = detail;
-        upsertSessionSummary(summary);
-      } catch (err) {
-        setError((prev) => prev || (err instanceof Error ? err.message : '会话保存失败'));
-      }
+    ): Promise<void> => {
+      const task = persistQueueRef.current.then(async () => {
+        try {
+          const detail = await api.syncCopilotSessionMessages(sessionId, {
+            messages: nextMsgs,
+            title: autoTitle,
+            lastProviderId: provId,
+          });
+          const { messages: _ignored, ...summary } = detail;
+          upsertSessionSummary(summary);
+        } catch (err) {
+          setError((prev) => prev || (err instanceof Error ? err.message : '会话保存失败'));
+        }
+      });
+      persistQueueRef.current = task.catch(() => {});
+      return task;
     },
     [upsertSessionSummary]
   );

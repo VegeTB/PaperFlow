@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowUpCircle,
   BookText,
   Bot,
   ChevronDown,
@@ -71,6 +72,8 @@ interface ReaderViewProps {
   onBack: () => void;
   onOpenSettings: (tab?: 'providers' | 'glossary' | 'server') => void;
   onOpenGuide?: () => void;
+  onOpenUpdate?: () => void;
+  updateBadge?: string;
   onOpenCopilot: (context: CopilotContext) => void;
   onToggleCopilot: (context: CopilotContext) => void;
   onSyncCopilotContext: (context: CopilotContext) => void;
@@ -95,6 +98,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   onBack,
   onOpenSettings,
   onOpenGuide,
+  onOpenUpdate,
+  updateBadge,
   onToggleCopilot,
   onSyncCopilotContext,
   onAskCopilotQuote,
@@ -308,6 +313,13 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     }
     return map;
   }, [allParagraphs]);
+
+  const totalAnnotationsCount = useMemo(
+    () =>
+      pdfMarks.length +
+      allParagraphs.filter((p) => (p.note || '').trim().length > 0 || p.is_bookmarked).length,
+    [pdfMarks.length, allParagraphs]
+  );
 
   const crossPageCandidates = useMemo(
     () => findCrossPageCandidates(paragraphsByPage),
@@ -997,8 +1009,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   return (
     <div className={`${themeClass} flex h-full w-full flex-col bg-[var(--r-bg)] text-[var(--r-text)]`}>
       {/* Top Header */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--r-border)] bg-[var(--r-paper)] px-3 py-2 safe-top">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--r-border)] bg-[var(--r-paper)] px-3 py-2.5 safe-top">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -1006,7 +1018,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               stopAi();
               onBack();
             }}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium hover:bg-black/5"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[var(--r-border)] bg-black/[0.02] px-2.5 py-1.5 text-xs font-semibold transition hover:bg-black/5"
           >
             <ArrowLeft className="h-4 w-4" />
             <span className="hidden sm:inline">文献库</span>
@@ -1016,15 +1028,20 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             type="button"
             aria-label="目录与批注索引"
             onClick={() => setSidebarOpen((v) => !v)}
-            className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
               sidebarOpen
-                ? 'bg-blue-50 text-blue-600'
-                : 'text-[var(--r-muted)] hover:bg-black/5 hover:text-[var(--r-text)]'
+                ? 'border-blue-300 bg-blue-50 text-blue-700'
+                : 'border-[var(--r-border)] bg-black/[0.02] text-[var(--r-text)] hover:bg-black/5'
             }`}
             title="展开/收起 大纲·缩略图·批注"
           >
             <PanelLeft className="h-4 w-4" />
             <span className="hidden md:inline">目录</span>
+            {totalAnnotationsCount > 0 && (
+              <span className="rounded-full bg-blue-600/10 px-1.5 py-0.5 text-[10px] font-bold text-blue-700">
+                {totalAnnotationsCount}
+              </span>
+            )}
           </button>
 
           <div className="h-4 w-px bg-[var(--r-border)]" />
@@ -1045,7 +1062,23 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           </button>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {updateBadge && onOpenUpdate && (
+            <button
+              type="button"
+              onClick={onOpenUpdate}
+              title={`发现新版本 v${updateBadge}，点击查看更新说明并热更新`}
+              className="relative inline-flex items-center gap-1.5 rounded-xl border border-blue-400/90 bg-gradient-to-r from-blue-50 via-indigo-50 to-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 shadow-2xs ring-2 ring-blue-500/15 transition hover:from-blue-100 hover:to-indigo-100"
+            >
+              <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-500 opacity-75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-blue-600" />
+              </span>
+              <ArrowUpCircle className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">新版本 v{updateBadge}</span>
+              <span className="sm:hidden">v{updateBadge}</span>
+            </button>
+          )}
           <button
             type="button"
             title={copilotOpen ? '收起 Copilot' : '打开 Copilot'}
@@ -1060,19 +1093,33 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 totalPages,
               })
             }
-            className={`relative inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition ${
+            className={`relative inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
               copilotOpen
-                ? 'bg-teal-600 text-white shadow-2xs'
-                : 'text-teal-700 hover:bg-teal-50'
+                ? 'border-teal-600 bg-teal-600 text-white shadow-xs'
+                : 'border-teal-200/90 bg-teal-50/90 text-teal-800 hover:bg-teal-100'
             }`}
           >
             <Bot size={15} />
-            <span className="hidden xl:inline">Copilot</span>
+            <span className="hidden md:inline">Copilot</span>
             {copilotStreaming && !copilotOpen && (
               <span className="h-2 w-2 animate-pulse rounded-full bg-amber-400" title="回复生成中" />
             )}
           </button>
-          <button type="button" title="整理笔记" aria-label="整理笔记" aria-pressed={notesMode} onClick={toggleNotes} className={`inline-flex items-center gap-1 rounded px-2 py-1.5 text-xs ${notesMode ? 'bg-teal-100 text-teal-900' : 'hover:bg-black/5'}`}><NotebookPen size={16} /><span className="hidden md:inline">整理笔记</span></button>
+          <button
+            type="button"
+            title="整理笔记"
+            aria-label="整理笔记"
+            aria-pressed={notesMode}
+            onClick={toggleNotes}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+              notesMode
+                ? 'border-teal-400 bg-teal-100 text-teal-900 shadow-2xs'
+                : 'border-[var(--r-border)] bg-black/[0.02] text-[var(--r-text)] hover:border-teal-300 hover:bg-teal-50/60'
+            }`}
+          >
+            <NotebookPen size={15} />
+            <span className="hidden sm:inline">整理笔记</span>
+          </button>
           {/* In-paper search trigger */}
           <button
             type="button"
@@ -1083,10 +1130,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 return next;
               });
             }}
-            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
               searchOpen
-                ? 'bg-amber-100 text-amber-800'
-                : 'text-[var(--r-muted)] hover:bg-black/5 hover:text-[var(--r-text)]'
+                ? 'border-amber-300 bg-amber-100 text-amber-900'
+                : 'border-[var(--r-border)] bg-black/[0.02] text-[var(--r-text)] hover:bg-black/5'
             }`}
             title="检索本文内容或批注 (Ctrl+F)"
           >
@@ -1215,7 +1262,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               <button
                 type="button"
                 onClick={() => void handleAiSplitPage('split_and_translate', currentPage)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-medium text-white hover:bg-blue-700"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs shadow-blue-500/20 transition hover:from-blue-700 hover:to-indigo-700"
               >
                 {isCurrentAiProcessed ? (
                   <RefreshCw className="h-3.5 w-3.5" />
@@ -1227,7 +1274,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               <button
                 type="button"
                 onClick={() => void handleStartBackgroundFullJob()}
-                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-indigo-700"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700"
                 title="在服务器后台自动拆分翻译整篇文献，退出页面或关闭网页仍会继续，可随时手动终止"
               >
                 <PlayCircle className="h-3.5 w-3.5" />
@@ -1238,7 +1285,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   type="button"
                   disabled={fixingAllCrossPage || Boolean(mergingPairKey)}
                   onClick={() => void handleFixAllCrossPage()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-amber-400/80 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/90 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-50"
                   title="仅扫描并合并修复检测到的跨页断段并重译，不会重译整篇论文"
                 >
                   {fixingAllCrossPage ? (
@@ -1252,7 +1299,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               <button
                 type="button"
                 onClick={() => void handleAiSplitPage('split_only', currentPage)}
-                className="hidden rounded-lg border border-[var(--r-border)] px-2.5 py-1.5 text-[11px] font-medium hover:border-[var(--r-accent)] hover:text-[var(--r-accent)] sm:inline-flex"
+                className="hidden rounded-xl border border-[var(--r-border)] px-3 py-2 text-xs font-medium transition hover:border-[var(--r-accent)] hover:text-[var(--r-accent)] sm:inline-flex"
               >
                 仅拆分原文
               </button>
@@ -1263,7 +1310,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   setBatchEnd(Math.min(totalPages, currentPage + 2));
                   setShowBatchModal(true);
                 }}
-                className="hidden items-center gap-1 rounded-lg border border-[var(--r-border)] px-2.5 py-1.5 text-[11px] font-medium hover:border-[var(--r-accent)] hover:text-[var(--r-accent)] md:inline-flex"
+                className="hidden items-center gap-1.5 rounded-xl border border-[var(--r-border)] px-3 py-2 text-xs font-medium transition hover:border-[var(--r-accent)] hover:text-[var(--r-accent)] md:inline-flex"
               >
                 <Layers className="h-3.5 w-3.5" />
                 选页
@@ -1275,10 +1322,18 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
       {/* Dismissible Reader Quick-Tip Strip */}
       {!readerTipDismissed && (
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--r-border)] bg-blue-50/55 px-3 py-1.5 text-[11px] text-slate-600">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 truncate">
-            <span className="font-semibold text-blue-700">快捷提示</span>
-            <span>选中 PDF 文字或点击已有批注弹出气泡工具栏 · 点「整理笔记」可截图/插表导 Word · 拖拽分栏线自由调宽</span>
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--r-border)] bg-gradient-to-r from-blue-50/75 via-indigo-50/50 to-teal-50/50 px-3 py-1.5 text-[11px] text-slate-700">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="rounded-md bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white">指引</span>
+            <span className="rounded-full border border-blue-200/80 bg-white/85 px-2.5 py-0.5 font-medium">
+              选中 PDF → 气泡批注 & 联动译文
+            </span>
+            <span className="rounded-full border border-indigo-200/80 bg-white/85 px-2.5 py-0.5 font-medium">
+              选中译文 → 轻底纹定位原文（点击取消）
+            </span>
+            <span className="rounded-full border border-teal-200/80 bg-white/85 px-2.5 py-0.5 font-medium">
+              整理笔记 → 框选截图 & 导出 Word
+            </span>
           </div>
           <button
             type="button"
@@ -1291,7 +1346,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             }}
             className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-white/70 hover:text-slate-600"
           >
-            <X className="h-3 w-3" />
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}

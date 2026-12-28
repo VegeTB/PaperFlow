@@ -18,6 +18,7 @@ import { CopilotMarkdown } from '../CopilotMarkdown';
 
 interface UpdateModalProps {
   open: boolean;
+  initialInfo?: UpdateCheckResponse | null;
   onClose: () => void;
   onUpdateInfo?: (info: UpdateCheckResponse) => void;
 }
@@ -59,7 +60,7 @@ async function clearPwaCaches(): Promise<void> {
 
 const DOCKER_UPGRADE_CMD = `docker compose pull && docker compose up -d --build`;
 
-export const UpdateModal: React.FC<UpdateModalProps> = ({ open, onClose, onUpdateInfo }) => {
+export const UpdateModal: React.FC<UpdateModalProps> = ({ open, initialInfo, onClose, onUpdateInfo }) => {
   const [phase, setPhase] = useState<Phase>('idle');
   const [info, setInfo] = useState<UpdateCheckResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -108,9 +109,14 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({ open, onClose, onUpdat
       return;
     }
     if (phase === 'idle') {
-      void runCheck(false);
+      if (initialInfo) {
+        setInfo(initialInfo);
+        setPhase('ready');
+      } else {
+        void runCheck(false);
+      }
     }
-  }, [open, phase, runCheck]);
+  }, [open, phase, initialInfo, runCheck]);
 
   useEffect(() => {
     return () => {

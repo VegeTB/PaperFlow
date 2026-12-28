@@ -1,10 +1,12 @@
 import React, { useRef, useState } from 'react';
 import {
+  ArrowUpCircle,
   BookMarked,
   BookOpen,
   Bot,
   CheckSquare,
   CloudDownload,
+  Compass,
   FilePlus2,
   FileText,
   FolderInput,
@@ -19,6 +21,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import type { UpdateCheckResponse } from '../../api/client';
 import type { Folder, Paper, ReadStatus, TranslationJob } from '../../types';
 
 interface PaperListProps {
@@ -53,6 +56,10 @@ interface PaperListProps {
   onOpenCitation: (papers: Paper[]) => void;
   onOpenSettings?: () => void;
   onOpenGuide?: () => void;
+  onOpenUpdate?: () => void;
+  updateInfo?: UpdateCheckResponse | null;
+  showUpdateBanner?: boolean;
+  onDismissUpdateBanner?: () => void;
   onOpenSidebarMobile: () => void;
 }
 
@@ -94,6 +101,10 @@ export const PaperList: React.FC<PaperListProps> = ({
   onOpenCitation,
   onOpenSettings,
   onOpenGuide,
+  onOpenUpdate,
+  updateInfo,
+  showUpdateBanner = false,
+  onDismissUpdateBanner,
   onOpenSidebarMobile,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -218,6 +229,64 @@ export const PaperList: React.FC<PaperListProps> = ({
     >
       {/* Top Bar */}
       <div className="border-b border-slate-200/90 bg-white/95 px-4 py-3.5 shadow-2xs backdrop-blur-xs space-y-3">
+        {/* Prominent Cohesive Update Notification Banner */}
+        {showUpdateBanner && updateInfo?.hasUpdate && onOpenUpdate && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pf-fade-in flex flex-col gap-2.5 rounded-2xl border border-blue-300/90 bg-gradient-to-r from-blue-50 via-indigo-50/90 to-sky-50/80 px-3.5 py-2.5 shadow-sm ring-1 ring-blue-500/10 sm:flex-row sm:items-center sm:justify-between sm:px-4"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-500 opacity-75" />
+                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-blue-600" />
+              </span>
+              <ArrowUpCircle className="h-4.5 w-4.5 shrink-0 text-blue-600" />
+              <div className="min-w-0 flex-1 text-xs leading-snug text-slate-800">
+                <span className="font-bold text-blue-800">发现新版本 v{updateInfo.latestVersion}</span>
+                <span className="ml-1 whitespace-nowrap text-slate-500">（当前 v{updateInfo.currentVersion}）</span>
+                {updateInfo.releaseTitle && (
+                  <span className="ml-2 hidden truncate text-slate-600 md:inline">
+                    · {updateInfo.releaseTitle}
+                  </span>
+                )}
+              </div>
+              {onDismissUpdateBanner && (
+                <button
+                  type="button"
+                  onClick={onDismissUpdateBanner}
+                  aria-label="暂不提醒本次更新"
+                  title="本次访问暂不显示横幅（左侧按钮仍保留角标）"
+                  className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-white/80 hover:text-slate-600 sm:hidden"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={onOpenUpdate}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:from-blue-700 hover:to-indigo-700 sm:w-auto sm:py-1.5"
+              >
+                <ArrowUpCircle className="h-3.5 w-3.5" />
+                立即查看并热更新
+              </button>
+              {onDismissUpdateBanner && (
+                <button
+                  type="button"
+                  onClick={onDismissUpdateBanner}
+                  aria-label="暂不提醒本次更新"
+                  title="本次访问暂不显示横幅（左侧按钮仍保留角标）"
+                  className="hidden shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-white/80 hover:text-slate-600 sm:inline-flex"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex min-w-0 items-center gap-2">
             <button
@@ -235,20 +304,20 @@ export const PaperList: React.FC<PaperListProps> = ({
           </div>
 
           {/* Prominent Workspace Actions */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               aria-label="打开 Copilot"
               aria-pressed={copilotOpen}
               title={copilotOpen ? '收起 Copilot' : '打开 Copilot'}
               onClick={onOpenCopilot}
-              className={`relative inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+              className={`relative inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-2xs transition ${
                 copilotOpen
                   ? 'border-teal-600 bg-teal-600 text-white shadow-xs'
-                  : 'border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100'
+                  : 'border-teal-200/90 bg-teal-50/90 text-teal-800 hover:bg-teal-100'
               }`}
             >
-              <Bot size={15} />
+              <Bot size={16} />
               <span>Copilot</span>
               {copilotStreaming && !copilotOpen && (
                 <span className="h-2 w-2 animate-pulse rounded-full bg-amber-400" title="回复生成中" />
@@ -265,10 +334,10 @@ export const PaperList: React.FC<PaperListProps> = ({
                       : papers;
                   onOpenCitation(chosen);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:border-teal-300 hover:bg-teal-50/60 hover:text-teal-800"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200/80 bg-white px-3.5 py-2 text-xs font-semibold text-teal-800 shadow-2xs transition hover:border-teal-300 hover:bg-teal-50/70"
                 title="按国标/期刊格式生成可粘贴的参考文献表"
               >
-                <BookMarked className="h-3.5 w-3.5 text-teal-600" />
+                <BookMarked className="h-4 w-4 text-teal-600" />
                 <span className="hidden sm:inline">生成引用</span>
               </button>
             )}
@@ -276,12 +345,23 @@ export const PaperList: React.FC<PaperListProps> = ({
               <button
                 type="button"
                 onClick={() => onBatchFetchPdf()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 transition hover:bg-blue-100"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 shadow-2xs transition hover:bg-blue-100"
                 title="自动从 Europe PMC / NCBI PMC / OpenAlex / Unpaywall 查找并下载缺失的开放获取 PDF"
               >
-                <CloudDownload className="h-3.5 w-3.5" />
+                <CloudDownload className="h-4 w-4" />
                 <span className="hidden md:inline">补全 OA PDF ({noPdfCount})</span>
                 <span className="md:hidden">补 PDF ({noPdfCount})</span>
+              </button>
+            )}
+            {onOpenGuide && (
+              <button
+                type="button"
+                onClick={onOpenGuide}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/80 px-3 py-2 text-xs font-semibold text-indigo-700 shadow-2xs transition hover:bg-indigo-100"
+                title="查看功能总览与快速上手指南"
+              >
+                <Compass className="h-4 w-4" />
+                <span className="hidden sm:inline">指南</span>
               </button>
             )}
           </div>
@@ -337,40 +417,42 @@ export const PaperList: React.FC<PaperListProps> = ({
           </button>
 
           {/* Grouped Import Controls */}
-          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50/80 p-0.5">
-            <button
-              type="button"
-              onClick={() => openModal('ris')}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 transition hover:bg-white hover:shadow-2xs"
-              title="批量导入 RIS 题录文件"
-            >
-              <FilePlus2 className="h-3.5 w-3.5 text-indigo-500" />
-              RIS
-            </button>
-            <button
-              type="button"
-              onClick={() => openModal('doi')}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 transition hover:bg-white hover:shadow-2xs"
-              title="通过 DOI 号导入单篇文献"
-            >
-              <span className="text-[11px] font-bold text-emerald-600">DOI</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openModal('url')}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 transition hover:bg-white hover:shadow-2xs"
-              title="arXiv / PDF 直链"
-            >
-              <Link2 className="h-3.5 w-3.5 text-sky-600" />
-              <span className="hidden sm:inline">arXiv</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-50/90 p-0.5">
+              <button
+                type="button"
+                onClick={() => openModal('ris')}
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:shadow-2xs"
+                title="批量导入 RIS 题录文件"
+              >
+                <FilePlus2 className="h-3.5 w-3.5 text-indigo-500" />
+                RIS
+              </button>
+              <button
+                type="button"
+                onClick={() => openModal('doi')}
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:shadow-2xs"
+                title="通过 DOI 号导入单篇文献"
+              >
+                <span className="text-[11px] font-bold text-emerald-600">DOI</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openModal('url')}
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:shadow-2xs"
+                title="arXiv / PDF 直链"
+              >
+                <Link2 className="h-3.5 w-3.5 text-sky-600" />
+                <span className="hidden sm:inline">arXiv</span>
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={uploading}
-              className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white shadow-2xs transition hover:bg-blue-700 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs shadow-blue-500/20 transition hover:from-blue-700 hover:to-indigo-700 disabled:opacity-60"
             >
-              {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+              {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
               上传 PDF
             </button>
             <input
@@ -389,46 +471,69 @@ export const PaperList: React.FC<PaperListProps> = ({
           </div>
         </div>
 
-        {/* Dismissible First-Time / No-Provider Onboarding Strip */}
+        {/* Dismissible First-Time / No-Provider Onboarding Cards */}
         {showOnboarding && (
-          <div className="pf-fade-in flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-gradient-to-r from-blue-50/90 via-indigo-50/50 to-teal-50/60 px-3.5 py-2 text-xs xl:flex-nowrap">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-slate-700">
+          <div className="pf-fade-in rounded-2xl border border-blue-200/80 bg-gradient-to-r from-blue-50/90 via-indigo-50/50 to-teal-50/60 p-3 text-xs">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-semibold text-slate-800">
+                <Compass className="h-4 w-4 text-blue-600" />
+                <span>快速上手 · 三步开启双语精读</span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {onOpenGuide && (
+                  <button
+                    type="button"
+                    onClick={onOpenGuide}
+                    className="rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-700 transition hover:bg-blue-50"
+                  >
+                    查看完整指南
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={dismissOnboarding}
+                  aria-label="收起新手引导"
+                  className="rounded-md p-1 text-slate-400 hover:bg-white/80 hover:text-slate-600"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <button
                 type="button"
                 onClick={() => onOpenSettings?.()}
-                className="inline-flex shrink-0 items-center gap-1.5 font-medium hover:text-blue-700"
+                className="flex items-start gap-2.5 rounded-xl border border-blue-200/70 bg-white/90 p-2.5 text-left shadow-2xs transition hover:border-blue-400 hover:bg-white"
               >
-                <span className="flex h-4.5 w-4.5 items-center justify-center rounded-full bg-blue-600 text-[10px] font-bold text-white">1</span>
-                {providerCount === 0 ? '配置翻译引擎（AI / 免费）' : '翻译引擎已就绪'}
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-[11px] font-bold text-white">1</span>
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-900">配置翻译引擎</div>
+                  <div className="mt-0.5 text-[11px] text-slate-500">
+                    {providerCount === 0 ? '点此接入 AI 接口或免费翻译源' : `已就绪 ${providerCount} 个引擎，可随时切换`}
+                  </div>
+                </div>
               </button>
-              <span className="hidden text-slate-300 sm:inline">→</span>
-              <span className="inline-flex shrink-0 items-center gap-1.5">
-                <span className="flex h-4.5 w-4.5 items-center justify-center rounded-full bg-indigo-600 text-[10px] font-bold text-white">2</span>
-                拖入 PDF/RIS 或输入 DOI
-              </span>
-              <span className="hidden text-slate-300 sm:inline">→</span>
-              <span className="inline-flex shrink-0 items-center gap-1.5">
-                <span className="flex h-4.5 w-4.5 items-center justify-center rounded-full bg-teal-600 text-[10px] font-bold text-white">3</span>
-                阅读器手动触发 1:1 翻译
-              </span>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              {onOpenGuide && (
-                <button
-                  type="button"
-                  onClick={onOpenGuide}
-                  className="rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-50"
-                >
-                  查看指南
-                </button>
-              )}
               <button
                 type="button"
-                onClick={dismissOnboarding}
-                aria-label="收起新手引导"
-                className="rounded-md p-1 text-slate-400 hover:bg-white/80 hover:text-slate-600"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex items-start gap-2.5 rounded-xl border border-indigo-200/70 bg-white/90 p-2.5 text-left shadow-2xs transition hover:border-indigo-400 hover:bg-white"
               >
-                <X className="h-3.5 w-3.5" />
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-bold text-white">2</span>
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-900">导入或补全文献</div>
+                  <div className="mt-0.5 text-[11px] text-slate-500">拖入 PDF/RIS、输 DOI 或补全 OA</div>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenGuide?.()}
+                className="flex items-start gap-2.5 rounded-xl border border-teal-200/70 bg-white/90 p-2.5 text-left shadow-2xs transition hover:border-teal-400 hover:bg-white"
+              >
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-teal-600 text-[11px] font-bold text-white">3</span>
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-900">精读批注与导 Word</div>
+                  <div className="mt-0.5 text-[11px] text-slate-500">双栏对照、气泡批注、Copilot 答疑</div>
+                </div>
               </button>
             </div>
           </div>
@@ -712,9 +817,9 @@ export const PaperList: React.FC<PaperListProps> = ({
                             <button
                               type="button"
                               onClick={(e) => { e.stopPropagation(); onOpenReader(paper); }}
-                              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1 text-[11px] font-medium text-white transition hover:bg-blue-600"
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:from-blue-700 hover:to-indigo-700"
                             >
-                              <BookOpen className="h-3 w-3" />
+                              <BookOpen className="h-3.5 w-3.5" />
                               阅读
                             </button>
                           )}

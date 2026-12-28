@@ -7,6 +7,7 @@ import {
   isNativeApp,
   onUnauthorized,
   setServerUrl,
+  type UpdateCheckResponse,
 } from './api/client';
 import type { Paper, Provider } from './types';
 import { AuthGate } from './components/AuthGate';
@@ -43,7 +44,19 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('providers');
   const [updateOpen, setUpdateOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
-  const [updateAvailableVersion, setUpdateAvailableVersion] = useState('');
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResponse | null>(null);
+  const [updateBannerDismissedTag, setUpdateBannerDismissedTag] = useState<string>(() => {
+    try {
+      return sessionStorage.getItem('paperflow_update_banner_dismissed_tag') || '';
+    } catch {
+      return '';
+    }
+  });
+  const didAutoCheckUpdateRef = useRef(false);
+  const updateAvailableVersion = updateInfo?.hasUpdate ? updateInfo.latestVersion : '';
+  const showUpdateBanner = Boolean(
+    updateInfo?.hasUpdate && updateBannerDismissedTag !== updateInfo.latestTag
+  );
 
   // Persistent non-blocking docked Copilot state (shared across Library & all Papers)
   const [copilotOpen, setCopilotOpen] = useState(false);
@@ -96,6 +109,28 @@ export default function App() {
     onUnauthorized(() => setNeedsAuth(true));
     void checkAuthAndLoad();
   }, [checkAuthAndLoad]);
+
+  // Silent, non-blocking background update check once per Web UI visit (GitHub Releases only)
+  useEffect(() => {
+    if (!authChecked || needsAuth || connError || didAutoCheckUpdateRef.current) return;
+    didAutoCheckUpdateRef.current = true;
+    void api
+      .checkSystemUpdate({ force: false })
+      .then((res) => {
+        setUpdateInfo(res);
+      })
+      .catch(() => {
+        // Ignore offline / rate-limit errors silently
+      });
+  }, [authChecked, needsAuth, connError]);
+
+  const handleDismissUpdateBanner = useCallback(() => {
+    const tag = updateInfo?.latestTag || updateInfo?.latestVersion || 'dismissed';
+    setUpdateBannerDismissedTag(tag);
+    try {
+      sessionStorage.setItem('paperflow_update_banner_dismissed_tag', tag);
+    } catch {}
+  }, [updateInfo]);
 
   const openSettings = (tab: SettingsTab = 'providers') => {
     setSettingsTab(tab);
@@ -196,6 +231,8 @@ export default function App() {
               }}
               onOpenSettings={openSettings}
               onOpenGuide={() => setGuideOpen(true)}
+              onOpenUpdate={() => setUpdateOpen(true)}
+              updateBadge={updateAvailableVersion}
               onOpenCopilot={handleOpenCopilot}
               onToggleCopilot={handleToggleCopilot}
               onSyncCopilotContext={setCopilotContext}
@@ -216,6 +253,9 @@ export default function App() {
               onOpenGuide={() => setGuideOpen(true)}
               onOpenUpdate={() => setUpdateOpen(true)}
               updateBadge={updateAvailableVersion}
+              updateInfo={updateInfo}
+              showUpdateBanner={showUpdateBanner}
+              onDismissUpdateBanner={handleDismissUpdateBanner}
               onOpenCopilot={handleOpenCopilot}
               onToggleCopilot={handleToggleCopilot}
               onSyncCopilotContext={setCopilotContext}
@@ -281,9 +321,10 @@ export default function App() {
 
       <UpdateModal
         open={updateOpen}
+        initialInfo={updateInfo}
         onClose={() => setUpdateOpen(false)}
         onUpdateInfo={(info) => {
-          setUpdateAvailableVersion(info.hasUpdate ? info.latestVersion : '');
+          setUpdateInfo(info);
         }}
       />
 
