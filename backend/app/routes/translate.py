@@ -180,7 +180,7 @@ async def ai_split_translate_page(
                     if await request.is_disconnected():
                         return
                     translated = ""
-                    if mode == "split_and_translate" and not (
+                    if mode == "split_and_translate" and item["kind"] != "metadata" and not (
                         body.skipReferences and item["kind"] == "reference"
                     ):
                         translated = await translate_with_mt(

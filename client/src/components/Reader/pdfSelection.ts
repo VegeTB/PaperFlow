@@ -1,4 +1,5 @@
 import type { PdfRect } from '../../api/client';
+import type { Paragraph } from '../../types';
 
 export function rangeRects(range: Range, page: HTMLElement): PdfRect[] {
   const bounds = page.getBoundingClientRect();
@@ -14,6 +15,58 @@ export function rangeRects(range: Range, page: HTMLElement): PdfRect[] {
 }
 
 const compact = (text: string) => text.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+function buildBigrams(s: string): Set<string> {
+  const out = new Set<string>();
+  for (let i = 0; i < s.length - 1; i += 1) {
+    out.add(s.slice(i, i + 2));
+  }
+  return out;
+}
+
+export function findMatchingParagraphId(
+  paragraphs: Paragraph[],
+  selectedText: string
+): string | null {
+  const needle = compact(selectedText);
+  if (needle.length < 3 || paragraphs.length === 0) return null;
+
+  // 1. Exact compact substring containment (prefer shortest matching paragraph)
+  let bestContain: { id: string; len: number } | null = null;
+  for (const p of paragraphs) {
+    const hay = compact(p.source_text || '');
+    if (!hay) continue;
+    if (hay.includes(needle) || (hay.length >= 8 && needle.includes(hay))) {
+      const dist = Math.abs(hay.length - needle.length);
+      if (!bestContain || dist < bestContain.len) {
+        bestContain = { id: p.id, len: dist };
+      }
+    }
+  }
+  if (bestContain) return bestContain.id;
+
+  // 2. Fallback: bigram recall for slightly divergent PDF text-layer vs reconstructed source
+  if (needle.length < 8) return null;
+  const nGrams = buildBigrams(needle);
+  if (nGrams.size === 0) return null;
+  let bestScore = 0;
+  let bestId: string | null = null;
+  for (const p of paragraphs) {
+    const hay = compact(p.source_text || '');
+    if (hay.length < 4) continue;
+    const hGrams = buildBigrams(hay);
+    let hits = 0;
+    nGrams.forEach((g) => {
+      if (hGrams.has(g)) hits += 1;
+    });
+    const score = hits / nGrams.size;
+    if (score >= 0.45 && score > bestScore) {
+      bestScore = score;
+      bestId = p.id;
+    }
+  }
+  return bestId;
+}
 
 export function findPdfSource(layer: HTMLElement, source: string): PdfRect[] {
   let pageText = '';

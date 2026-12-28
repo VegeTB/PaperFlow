@@ -22,6 +22,7 @@ interface LibraryViewProps {
   copilotStreaming: boolean;
   onOpenReader: (paper: Paper) => void;
   onOpenSettings: () => void;
+  onOpenGuide?: () => void;
   onOpenUpdate?: () => void;
   updateBadge?: string;
   onOpenCopilot: (context: CopilotContext) => void;
@@ -35,6 +36,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   copilotStreaming,
   onOpenReader,
   onOpenSettings,
+  onOpenGuide,
   onOpenUpdate,
   updateBadge,
   onToggleCopilot,
@@ -351,6 +353,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             await Promise.all([loadMeta(), loadPapers()]);
           }}
           onOpenSettings={onOpenSettings}
+          onOpenGuide={onOpenGuide}
           onOpenUpdate={onOpenUpdate}
           updateBadge={updateBadge}
           width={sidebarW}
@@ -387,6 +390,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 await Promise.all([loadMeta(), loadPapers()]);
               }}
               onOpenSettings={onOpenSettings}
+              onOpenGuide={onOpenGuide}
               onOpenUpdate={onOpenUpdate}
               updateBadge={updateBadge}
               onCloseMobile={() => setMobileSidebarOpen(false)}
@@ -413,6 +417,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         heading={heading}
         activeFolderId={activeFolderId}
         noPdfCount={noPdfCount}
+        providerCount={providers.length}
         batchFetchStatus={batchFetchStatus}
         activeJobsByPaper={activeJobsByPaper}
         onSearchChange={setSearchQuery}
@@ -432,6 +437,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         onStopBatchFetchPdf={handleStopBatchFetchPdf}
         onCancelJob={(paperId) => void handleCancelJob(paperId)}
         onOpenCitation={(list) => setCitationPapers(list)}
+        onOpenSettings={onOpenSettings}
+        onOpenGuide={onOpenGuide}
         onOpenSidebarMobile={() => setMobileSidebarOpen(true)}
       />
 
@@ -453,6 +460,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           onPaperDeleted={handlePaperDeleted}
           onOpenReader={onOpenReader}
           onOpenSettings={onOpenSettings}
+          onOpenGuide={onOpenGuide}
           onStartFullJob={(p) => void handleStartFullJob(p)}
           onCancelJob={(paperId) => void handleCancelJob(paperId)}
           onOpenCitation={(list) => setCitationPapers(list)}

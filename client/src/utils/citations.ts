@@ -1,58 +1,98 @@
 import type { Paper } from '../types';
 
+export type CitationStyleGroup = 'domestic' | 'top' | 'stem' | 'med_hum';
+
 export type CitationStyleId =
   | 'gbt7714_numeric'
   | 'gbt7714_author_year'
-  | 'ieee'
-  | 'apa7'
+  | 'cn_cs_journal'
+  | 'scichina'
+  | 'cma_chinese'
   | 'nature'
   | 'science'
+  | 'cell'
+  | 'pnas'
+  | 'lancet'
+  | 'ieee'
+  | 'acm'
+  | 'springer_lncs'
+  | 'elsevier_numbered'
+  | 'elsevier_harvard'
+  | 'acs'
+  | 'aps'
+  | 'apa7'
+  | 'vancouver'
+  | 'ama11'
+  | 'harvard'
   | 'mla9'
-  | 'chicago'
-  | 'vancouver';
+  | 'chicago';
 
 export interface CitationStyleMeta {
   id: CitationStyleId;
   label: string;
   shortLabel: string;
   category: 'numeric' | 'author-year';
+  group: CitationStyleGroup;
   description: string;
 }
 
+export const CITATION_STYLE_GROUPS: Array<{ id: 'all' | CitationStyleGroup; label: string }> = [
+  { id: 'all', label: '全部 (23)' },
+  { id: 'domestic', label: '国内标准与期刊' },
+  { id: 'top', label: '国际顶刊' },
+  { id: 'stem', label: '工程与理工' },
+  { id: 'med_hum', label: '医学与社科人文' },
+];
+
 export const CITATION_STYLES: CitationStyleMeta[] = [
+  // 国内标准与核心期刊
   {
     id: 'gbt7714_numeric',
     label: 'GB/T 7714-2015（顺序编码）',
     shortLabel: 'GB/T 顺序',
     category: 'numeric',
-    description: '国内毕业论文与中文期刊最常用国标格式',
+    group: 'domestic',
+    description: '国内学位论文与中文核心期刊最常用国标格式',
   },
   {
     id: 'gbt7714_author_year',
     label: 'GB/T 7714-2015（著者-出版年）',
     shortLabel: 'GB/T 年代',
     category: 'author-year',
+    group: 'domestic',
     description: '国标著者-出版年制，适合社科与综述类论文',
   },
   {
-    id: 'ieee',
-    label: 'IEEE',
-    shortLabel: 'IEEE',
+    id: 'cn_cs_journal',
+    label: '计算机学报 / 软件学报 / 自动化学报',
+    shortLabel: '中文核心',
     category: 'numeric',
-    description: '电子、计算机与工程类顶会/期刊常用格式',
+    group: 'domestic',
+    description: '国内计算机与自动化顶刊常用中文顺序编码格式',
   },
   {
-    id: 'apa7',
-    label: 'APA 7th',
-    shortLabel: 'APA 7',
-    category: 'author-year',
-    description: '心理、教育与社科类通用著者-年份格式',
+    id: 'scichina',
+    label: '中国科学 / 科学通报',
+    shortLabel: '中国科学',
+    category: 'numeric',
+    group: 'domestic',
+    description: 'Science China / Chinese Science Bulletin 常用引用格式',
   },
+  {
+    id: 'cma_chinese',
+    label: '中华医学会系列期刊',
+    shortLabel: '中华医学',
+    category: 'numeric',
+    group: 'domestic',
+    description: '中华医学会中文期刊顺序编码（保留前 3 作者 + 等）',
+  },
+  // 国际顶刊与综合
   {
     id: 'nature',
     label: 'Nature',
     shortLabel: 'Nature',
     category: 'numeric',
+    group: 'top',
     description: 'Nature 系列期刊简洁编号引用格式',
   },
   {
@@ -60,13 +100,129 @@ export const CITATION_STYLES: CitationStyleMeta[] = [
     label: 'Science',
     shortLabel: 'Science',
     category: 'numeric',
+    group: 'top',
     description: 'Science 系列期刊括号编号格式',
+  },
+  {
+    id: 'cell',
+    label: 'Cell Press',
+    shortLabel: 'Cell',
+    category: 'author-year',
+    group: 'top',
+    description: 'Cell 系列期刊（Cell / Neuron / Immunity）著者-年份格式',
+  },
+  {
+    id: 'pnas',
+    label: 'PNAS',
+    shortLabel: 'PNAS',
+    category: 'numeric',
+    group: 'top',
+    description: '美国国家科学院院刊数字引用格式',
+  },
+  {
+    id: 'lancet',
+    label: 'The Lancet',
+    shortLabel: 'Lancet',
+    category: 'numeric',
+    group: 'top',
+    description: '柳叶刀期刊标准温哥华变体格式',
+  },
+  // 工程、计算机、物理与化学
+  {
+    id: 'ieee',
+    label: 'IEEE',
+    shortLabel: 'IEEE',
+    category: 'numeric',
+    group: 'stem',
+    description: '电子、计算机与工程类顶会/期刊常用格式',
+  },
+  {
+    id: 'acm',
+    label: 'ACM',
+    shortLabel: 'ACM',
+    category: 'numeric',
+    group: 'stem',
+    description: 'ACM 会议与期刊（SIGCHI / TOG / TKDD）引用格式',
+  },
+  {
+    id: 'springer_lncs',
+    label: 'Springer LNCS',
+    shortLabel: 'LNCS',
+    category: 'numeric',
+    group: 'stem',
+    description: 'Springer 计算机讲义系列（MICCAI / ECCV 等）常用格式',
+  },
+  {
+    id: 'elsevier_numbered',
+    label: 'Elsevier (Numbered)',
+    shortLabel: 'Elsevier 数字',
+    category: 'numeric',
+    group: 'stem',
+    description: 'Elsevier 理工期刊标准顺序编号格式',
+  },
+  {
+    id: 'elsevier_harvard',
+    label: 'Elsevier (Harvard)',
+    shortLabel: 'Elsevier 年代',
+    category: 'author-year',
+    group: 'stem',
+    description: 'Elsevier 经管与交叉期刊著者-年份格式',
+  },
+  {
+    id: 'acs',
+    label: 'ACS (American Chemical Society)',
+    shortLabel: 'ACS',
+    category: 'numeric',
+    group: 'stem',
+    description: '化学与材料期刊常用分号作者与斜体期刊名格式',
+  },
+  {
+    id: 'aps',
+    label: 'APS (Physical Review)',
+    shortLabel: 'APS',
+    category: 'numeric',
+    group: 'stem',
+    description: 'Physical Review 系列物理期刊括号年份引用格式',
+  },
+  // 医学、社科与人文
+  {
+    id: 'apa7',
+    label: 'APA 7th',
+    shortLabel: 'APA 7',
+    category: 'author-year',
+    group: 'med_hum',
+    description: '心理、教育与社科类通用著者-年份格式',
+  },
+  {
+    id: 'vancouver',
+    label: 'Vancouver / ICMJE',
+    shortLabel: 'Vancouver',
+    category: 'numeric',
+    group: 'med_hum',
+    description: '生物医学与临床期刊通用数字引用格式',
+  },
+  {
+    id: 'ama11',
+    label: 'AMA 11th',
+    shortLabel: 'AMA 11',
+    category: 'numeric',
+    group: 'med_hum',
+    description: '美国医学会期刊（JAMA 等）标准引用格式',
+  },
+  {
+    id: 'harvard',
+    label: 'Harvard',
+    shortLabel: 'Harvard',
+    category: 'author-year',
+    group: 'med_hum',
+    description: '英联邦高校与商科常用著者-年份格式',
   },
   {
     id: 'mla9',
     label: 'MLA 9th',
     shortLabel: 'MLA 9',
     category: 'author-year',
+    group: 'med_hum',
     description: '人文学科常见引号标题与页码格式',
   },
   {
@@ -74,14 +230,8 @@ export const CITATION_STYLES: CitationStyleMeta[] = [
     label: 'Chicago (Author-Date)',
     shortLabel: 'Chicago',
     category: 'author-year',
+    group: 'med_hum',
     description: '芝加哥著者-日期学术出版格式',
-  },
-  {
-    id: 'vancouver',
-    label: 'Vancouver',
-    shortLabel: 'Vancouver',
-    category: 'numeric',
-    description: '生物医学与临床期刊通用数字引用格式',
   },
 ];
 
@@ -457,6 +607,215 @@ export function formatCitation(
     }
     if (includeDoi && doi) segs.push({ text: ` https://doi.org/${doi}.` });
     inText = `(${getInTextAuthorLabel(authors, cjk)} ${year || 'n.d.'})`;
+  } else if (style === 'cn_cs_journal') {
+    const authList =
+      authors.length === 0
+        ? ''
+        : authors.length <= 3
+          ? authors.map(fmtGbtAuthor).join(', ')
+          : `${authors.slice(0, 3).map(fmtGbtAuthor).join(', ')}, ${cjk ? '等' : 'et al.'}`;
+    segs.push({ text: `[${index}] ` });
+    if (authList) segs.push({ text: `${authList}. ` });
+    segs.push({ text: `${title}. ` });
+    if (venue && year) segs.push({ text: `${venue}, ${year}` });
+    else if (venue) segs.push({ text: venue });
+    else if (year) segs.push({ text: year });
+    if (includeDoi && doi) segs.push({ text: ` (DOI: ${doi}).` });
+    else segs.push({ text: '.' });
+    inText = `[${index}]`;
+  } else if (style === 'scichina') {
+    const authList =
+      authors.length === 0
+        ? ''
+        : authors.length <= 3
+          ? authors.map((a) => (a.isCjk ? a.raw : `${a.family} ${a.initials.join(' ')}`)).join(', ')
+          : `${authors.slice(0, 3).map((a) => (a.isCjk ? a.raw : `${a.family} ${a.initials.join(' ')}`)).join(', ')}, ${cjk ? '等' : 'et al'}`;
+    segs.push({ text: `${index} ` });
+    if (authList) segs.push({ text: `${authList}. ` });
+    segs.push({ text: `${title}. ` });
+    if (venue) segs.push({ text: venue, italic: !cjk });
+    if (year) segs.push({ text: `${venue ? ', ' : ''}${year}` });
+    if (includeDoi && doi) segs.push({ text: `. doi: ${doi}` });
+    segs.push({ text: '.' });
+    inText = `[${index}]`;
+  } else if (style === 'cma_chinese') {
+    const docType = getGbtDocType(paper.ref_type, venue);
+    const authList =
+      authors.length === 0
+        ? ''
+        : authors.length <= 3
+          ? authors.map((a) => (a.isCjk ? a.raw : `${a.family} ${a.initials.join('')}`)).join(', ')
+          : `${authors.slice(0, 3).map((a) => (a.isCjk ? a.raw : `${a.family} ${a.initials.join('')}`)).join(', ')}, ${cjk ? '等' : 'et al'}`;
+    segs.push({ text: `[${index}] ` });
+    if (authList) segs.push({ text: `${authList}. ` });
+    segs.push({ text: `${title}${docType}. ` });
+    if (venue && year) segs.push({ text: `${venue}, ${year}.` });
+    else if (venue) segs.push({ text: `${venue}.` });
+    else if (year) segs.push({ text: `${year}.` });
+    if (includeDoi && doi) segs.push({ text: ` DOI: ${doi}.` });
+    inText = `[${index}]`;
+  } else if (style === 'cell') {
+    let authStr = '';
+    if (authors.length === 1) authStr = fmtApaAuthor(authors[0]);
+    else if (authors.length === 2) authStr = `${fmtApaAuthor(authors[0])}, and ${fmtApaAuthor(authors[1])}`;
+    else if (authors.length > 2) {
+      authStr = `${authors.slice(0, -1).map(fmtApaAuthor).join(', ')}, and ${fmtApaAuthor(authors[authors.length - 1])}`;
+    }
+    if (authStr) segs.push({ text: `${authStr} ` });
+    segs.push({ text: `(${year || 'n.d.'}). ` });
+    segs.push({ text: `${title}. ` });
+    if (venue) {
+      segs.push({ text: venue, italic: true });
+      segs.push({ text: '.' });
+    }
+    if (includeDoi && doi) segs.push({ text: ` https://doi.org/${doi}` });
+    inText = `(${getInTextAuthorLabel(authors, cjk)}, ${year || 'n.d.'})`;
+  } else if (style === 'pnas') {
+    const authStr =
+      authors.length === 0
+        ? ''
+        : authors.length <= 5
+          ? authors.map(fmtIeeeAuthor).join(', ')
+          : `${fmtIeeeAuthor(authors[0])}, et al.`;
+    segs.push({ text: `${index}. ` });
+    if (authStr) segs.push({ text: `${authStr}, ` });
+    segs.push({ text: `${title}. ` });
+    if (venue) segs.push({ text: venue, italic: true });
+    if (year) segs.push({ text: ` (${year}).` });
+    if (includeDoi && doi) segs.push({ text: ` https://doi.org/${doi}` });
+    inText = `(${index})`;
+  } else if (style === 'lancet') {
+    const authStr =
+      authors.length === 0
+        ? ''
+        : authors.length <= 6
+          ? authors.map(fmtVancouverAuthor).join(', ')
+          : `${authors.slice(0, 3).map(fmtVancouverAuthor).join(', ')}, et al.`;
+    segs.push({ text: `${index} ` });
+    if (authStr) segs.push({ text: `${authStr}. ` });
+    segs.push({ text: `${title}. ` });
+    if (venue) {
+      segs.push({ text: venue, italic: true });
+      segs.push({ text: year ? ` ${year}.` : '.' });
+    } else if (year) {
+      segs.push({ text: `${year}.` });
+    }
+    if (includeDoi && doi) segs.push({ text: ` https://doi.org/${doi}.` });
+    inText = `[${index}]`;
+  } else if (style === 'acm') {
+    const authStr =
+      authors.length === 0
+        ? ''
+        : authors.length === 1
+          ? fmtFullFirstLast(authors[0])
+          : authors.length === 2
+            ? `${fmtFullFirstLast(authors[0])} and ${fmtFullFirstLast(authors[1])}`
+            : `${authors.slice(0, -1).map(fmtFullFirstLast).join(', ')}, and ${fmtFullFirstLast(authors[authors.length - 1])}`;
+    segs.push({ text: `[${index}] ` });
+    if (authStr) segs.push({ text: `${authStr}. ` });
+    if (year) segs.push({ text: `${year}. ` });
+    segs.push({ text: `${title}. ` });
+    if (venue) {
+      segs.push({ text: venue, italic: true });
+      segs.push({ text: '.' });
+    }
+    if (includeDoi && doi) segs.push({ text: ` https://doi.org/${doi}` });
+    inText = `[${index}]`;
+  } else if (style === 'springer_lncs') {
+    const authStr =
+      authors.length === 0
+        ? ''
+        : authors.length <= 6
+          ? authors.map(fmtNatureAuthor).join(', ')
+          : `${fmtNatureAuthor(authors[0])}, et al.`;
+    segs.push({ text: `${index}. ` });
+    if (authStr) segs.push({ text: `${authStr}: ` });
+    segs.push({ text: `${title}. ` });
+    if (venue) segs.push({ text: venue, italic: true });
+    if (year) segs.push({ text: ` (${year}).` });
+    if (includeDoi && doi) segs.push({ text: ` https://doi.org/${doi}` });
+    inText = `[${index}]`;
+  } else if (style === 'elsevier_numbered') {
+    const authStr =
+      authors.length === 0
+        ? ''
+        : authors.length <= 6
+          ? authors.map(fmtIeeeAuthor).join(', ')
+          : `${authors.slice(0, 6).map(fmtIeeeAuthor).join(', ')}, et al.`;
+    segs.push({ text: `[${index}] ` });
+    if (authStr) segs.push({ text: `${authStr}, ` });
+    segs.push({ text: `${title}, ` });
+    if (venue) segs.push({ text: venue, italic: true });
+    if (year) segs.push({ text: `${venue ? ' ' : ''}(${year}).` });
+    else segs.push({ text: '.' });
+    if (includeDoi && doi) segs.push({ text: ` https://doi.org/${doi}.` });
+    inText = `[${index}]`;
+  } else if (style === 'elsevier_harvard' || style === 'harvard') {
+    let authStr = '';
+    if (authors.length === 1) authStr = fmtApaAuthor(authors[0]);
+    else if (authors.length === 2) authStr = `${fmtApaAuthor(authors[0])}, ${fmtApaAuthor(authors[1])}`;
+    else if (authors.length > 2) authStr = `${authors.map(fmtApaAuthor).join(', ')}`;
+    if (authStr) segs.push({ text: `${authStr}, ` });
+    segs.push({ text: `${year || 'n.d.'}. ` });
+    segs.push({ text: `${title}. ` });
+    if (venue) {
+      segs.push({ text: venue, italic: true });
+      segs.push({ text: '.' });
+    }
+    if (includeDoi && doi) segs.push({ text: ` https://doi.org/${doi}` });
+    inText = `(${getInTextAuthorLabel(authors, cjk)}, ${year || 'n.d.'})`;
+  } else if (style === 'acs') {
+    const authStr =
+      authors.length === 0
+        ? ''
+        : authors.length <= 10
+          ? authors.map(fmtNatureAuthor).join('; ')
+          : `${authors.slice(0, 10).map(fmtNatureAuthor).join('; ')}; et al.`;
+    segs.push({ text: `(${index}) ` });
+    if (authStr) segs.push({ text: `${authStr} ` });
+    segs.push({ text: `${title}. ` });
+    if (venue) {
+      segs.push({ text: venue, italic: true });
+      segs.push({ text: ' ' });
+    }
+    if (year) segs.push({ text: year, bold: true });
+    segs.push({ text: '.' });
+    if (includeDoi && doi) segs.push({ text: ` https://doi.org/${doi}.` });
+    inText = `(${index})`;
+  } else if (style === 'aps') {
+    const authStr =
+      authors.length === 0
+        ? ''
+        : authors.length <= 5
+          ? authors.map(fmtIeeeAuthor).join(', ')
+          : `${fmtIeeeAuthor(authors[0])} et al.`;
+    segs.push({ text: `[${index}] ` });
+    if (authStr) segs.push({ text: `${authStr}, ` });
+    if (venue) {
+      segs.push({ text: venue, italic: true });
+      segs.push({ text: year ? ` (${year}).` : '.' });
+    } else {
+      segs.push({ text: `${title}${year ? ` (${year})` : ''}.` });
+    }
+    if (includeDoi && doi) segs.push({ text: ` doi:${doi}.` });
+    inText = `[${index}]`;
+  } else if (style === 'ama11') {
+    const authStr =
+      authors.length === 0
+        ? ''
+        : authors.length <= 6
+          ? authors.map(fmtVancouverAuthor).join(', ')
+          : `${authors.slice(0, 3).map(fmtVancouverAuthor).join(', ')}, et al.`;
+    segs.push({ text: `${index}. ` });
+    if (authStr) segs.push({ text: `${authStr}. ` });
+    segs.push({ text: `${title}. ` });
+    if (venue) {
+      segs.push({ text: venue, italic: true });
+      segs.push({ text: '. ' });
+    }
+    if (year) segs.push({ text: `${year}.` });
+    if (includeDoi && doi) segs.push({ text: ` doi:${doi}` });
+    inText = `(${index})`;
   } else {
     // vancouver
     const authStr =
@@ -499,7 +858,9 @@ export function formatCombinedInText(items: FormattedCitation[], style: Citation
   const meta = CITATION_STYLES.find((s) => s.id === style);
   if (meta?.category === 'numeric') {
     const body = collapseRuns(items.map((it) => it.index));
-    if (style === 'science' || style === 'vancouver') return `(${body})`;
+    if (style === 'science' || style === 'vancouver' || style === 'pnas' || style === 'acs' || style === 'ama11') {
+      return `(${body})`;
+    }
     return `[${body}]`;
   }
   const inner = items.map((it) => it.inText.replace(/^\(|\)$/g, '')).join('; ');

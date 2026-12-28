@@ -29,6 +29,8 @@ export type ParagraphKind =
   | 'abstract'
   | 'caption'
   | 'reference'
+  | 'metadata'
+  | 'table'
   | 'paragraph';
 
 export type ReadStatus = 'unread' | 'reading' | 'done';

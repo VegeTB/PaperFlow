@@ -14,6 +14,7 @@ import { LibraryView } from './components/Library/LibraryView';
 import { ReaderView } from './components/Reader/ReaderView';
 import { SettingsModal, type SettingsTab } from './components/Settings/SettingsModal';
 import { UpdateModal } from './components/Settings/UpdateModal';
+import { QuickGuideModal } from './components/QuickGuideModal';
 import {
   CopilotDialog,
   type CopilotContext,
@@ -41,6 +42,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('providers');
   const [updateOpen, setUpdateOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [updateAvailableVersion, setUpdateAvailableVersion] = useState('');
 
   // Persistent non-blocking docked Copilot state (shared across Library & all Papers)
@@ -193,6 +195,7 @@ export default function App() {
                 setActivePaper(null);
               }}
               onOpenSettings={openSettings}
+              onOpenGuide={() => setGuideOpen(true)}
               onOpenCopilot={handleOpenCopilot}
               onToggleCopilot={handleToggleCopilot}
               onSyncCopilotContext={setCopilotContext}
@@ -210,6 +213,7 @@ export default function App() {
                 setActivePaper(paper);
               }}
               onOpenSettings={() => openSettings('providers')}
+              onOpenGuide={() => setGuideOpen(true)}
               onOpenUpdate={() => setUpdateOpen(true)}
               updateBadge={updateAvailableVersion}
               onOpenCopilot={handleOpenCopilot}
@@ -281,6 +285,13 @@ export default function App() {
         onUpdateInfo={(info) => {
           setUpdateAvailableVersion(info.hasUpdate ? info.latestVersion : '');
         }}
+      />
+
+      <QuickGuideModal
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        onOpenSettings={() => openSettings('providers')}
+        onOpenUpdate={() => setUpdateOpen(true)}
       />
     </>
   );

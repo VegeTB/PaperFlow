@@ -9,6 +9,7 @@ import {
   ChevronRight,
   ChevronUp,
   Columns2,
+  Compass,
   Download,
   FileCode2,
   FileText,
@@ -72,6 +73,7 @@ interface ReaderViewProps {
   copilotStreaming: boolean;
   onBack: () => void;
   onOpenSettings: (tab?: 'providers' | 'glossary' | 'server') => void;
+  onOpenGuide?: () => void;
   onOpenCopilot: (context: CopilotContext) => void;
   onToggleCopilot: (context: CopilotContext) => void;
   onSyncCopilotContext: (context: CopilotContext) => void;
@@ -95,6 +97,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   copilotStreaming,
   onBack,
   onOpenSettings,
+  onOpenGuide,
   onToggleCopilot,
   onSyncCopilotContext,
   onAskCopilotQuote,
@@ -121,6 +124,13 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const prevViewModeRef = useRef<ReaderPreferences['viewMode'] | null>(null);
   const [mergingPairKey, setMergingPairKey] = useState<string | null>(null);
   const [fixingAllCrossPage, setFixingAllCrossPage] = useState(false);
+  const [readerTipDismissed, setReaderTipDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('paperflow_reader_tip_dismissed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   const [prefs, setPrefs] = useState<ReaderPreferences>(loadPrefs);
   const [notesMode, setNotesMode] = useState(false);
@@ -1133,6 +1143,16 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           >
             <BookText className="h-4 w-4" />
           </button>
+          {onOpenGuide && (
+            <button
+              type="button"
+              onClick={onOpenGuide}
+              className="hidden rounded-lg p-1.5 text-[var(--r-muted)] hover:bg-black/5 sm:inline-flex"
+              title="功能总览与使用指南"
+            >
+              <Compass className="h-4 w-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void api.exportBilingualMarkdown(paper.id, paper.title)}
@@ -1189,6 +1209,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           >
             <ChevronRight className="h-4 w-4" />
           </button>
+          <span className="hidden rounded-full bg-black/[0.04] px-2 py-0.5 text-[10px] font-medium text-[var(--r-muted)] sm:inline-flex">
+            已译 {pagesSummary.filter((s) => s.ai_processed > 0).length}/{totalPages} 页
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -1290,6 +1313,29 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Dismissible Reader Quick-Tip Strip */}
+      {!readerTipDismissed && (
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--r-border)] bg-blue-50/55 px-3 py-1.5 text-[11px] text-slate-600">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 truncate">
+            <span className="font-semibold text-blue-700">快捷提示</span>
+            <span>选中 PDF 文字或点击已有批注弹出气泡工具栏 · 点「整理笔记」可截图/插表导 Word · 拖拽分栏线自由调宽</span>
+          </div>
+          <button
+            type="button"
+            aria-label="关闭阅读器提示"
+            onClick={() => {
+              setReaderTipDismissed(true);
+              try {
+                localStorage.setItem('paperflow_reader_tip_dismissed_v1', '1');
+              } catch {}
+            }}
+            className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-white/70 hover:text-slate-600"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      )}
 
       {/* Expandable In-paper Search Bar */}
       {searchOpen && (
@@ -1704,19 +1750,24 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
                       {!processed && paras.length === 0 ? (
                         <div
-                          className={`mx-auto space-y-3 rounded-2xl border border-dashed border-[var(--r-border)] bg-[var(--r-paper)] p-5 text-center ${
+                          className={`mx-auto space-y-3.5 rounded-2xl border border-dashed border-[var(--r-border)] bg-[var(--r-paper)] p-6 text-center shadow-2xs ${
                             prefs.viewMode === 'split' ? 'max-w-6xl' : 'max-w-3xl'
                           }`}
                         >
+                          <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-medium text-[var(--r-muted)]">
+                            <span className="rounded-full bg-black/[0.04] px-2 py-0.5">双栏真实阅读顺序</span>
+                            <span className="rounded-full bg-black/[0.04] px-2 py-0.5">严格手动触发 · 零误耗</span>
+                            <span className="rounded-full bg-black/[0.04] px-2 py-0.5">支持 AI 与免费翻译源</span>
+                          </div>
                           <p className="text-xs leading-relaxed text-[var(--r-muted)]">
-                            第 {pg} 页尚未拆分与翻译（不会自动调用 AI 消耗 Token）。点击上方或下方按钮按双栏真实阅读顺序拆分并 1:1 翻译本页。
+                            第 {pg} 页尚未拆分与翻译。点击下方按钮按双栏版面顺序 1:1 拆分并翻译本页，或先展开查看原始提取文本。
                           </p>
                           <div className="flex flex-wrap items-center justify-center gap-2">
                             <button
                               type="button"
                               disabled={aiRunning}
                               onClick={() => void handleAiSplitPage('split_and_translate', pg)}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-blue-700 disabled:opacity-50"
                             >
                               <Sparkles className="h-3.5 w-3.5" />
                               AI 拆分并 1:1 翻译本页

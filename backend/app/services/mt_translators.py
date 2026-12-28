@@ -131,8 +131,74 @@ def _clean_block_text(text: str) -> str:
     return s.strip()
 
 
-def _classify_paragraph_kind(text: str, is_first_block: bool, in_refs: bool) -> str:
+_METADATA_RE = re.compile(
+    r"(?:@[\w.-]+\.\w+|corresponding\s+author|received\s*:?\s*\d|accepted\s*:?\s*\d|"
+    r"published\s*:?\s*(?:online|\d)|available\s+online|copyright|all\s+rights\s+reserved|"
+    r"issn\s*:?\s*\d|isbn\s*:?\s*\d|journal\s+homepage|article\s+info|preprint\s+submitted|"
+    r"©\s*\d{4}|\bdoi\s*[:/]|\b10\.\d{4,9}/|vol\.\s*\d+|pp\.\s*\d+|"
+    r"收稿日期|修回日期|网络首发|通信作者|通讯作者|作者简介|基金项目|中图分类号|文献标志码|"
+    r"文章编号|版权所有)",
+    re.I,
+)
+_AFFIL_RE = re.compile(
+    r"\b(?:university|department|institute|school\s+of|laboratory|college\s+of|faculty\s+of|academy\s+of)\b",
+    re.I,
+)
+
+
+def _looks_like_metadata(text: str, y: float, idx: int) -> bool:
+    t = (text or "").strip()
+    if not t:
+        return False
+    # Strong explicit metadata signals (email, copyright, dates, funding, etc.)
+    if _METADATA_RE.search(t) and len(t) <= 650:
+        return True
+    # Affiliations / author lines near top of page (don't swallow long body paragraphs)
+    if (y <= 0.42 or idx <= 3) and _AFFIL_RE.search(t) and len(t) <= 500:
+        if not re.search(r"\b(?:we\s+propose|in\s+this\s+paper|our\s+results|experiments\s+show)\b", t, re.I):
+            return True
+    return False
+
+
+def is_markdown_table(text: str) -> bool:
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    if len(lines) < 2:
+        return False
+    if not (lines[0].startswith("|") and lines[0].endswith("|")):
+        return False
+    sep = lines[1].strip("|").replace(" ", "")
+    return bool(sep) and all(ch in "-:|" for ch in sep) and "-" in sep
+
+
+def _split_md_row(line: str) -> List[str]:
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|"):
+        s = s[:-1]
+    # Split on unescaped pipes
+    cells = re.split(r"(?<!\\)\|", s)
+    return [c.strip() for c in cells]
+
+
+def _should_skip_table_cell(cell: str) -> bool:
+    c = (cell or "").strip()
+    if not c or c in ("-", "—", "–", "N/A", "n/a", "NA"):
+        return True
+    # Skip pure numbers, percentages, metrics, citations, and math symbols
+    if re.fullmatch(r"[\d\s.,+\-–—−±×÷*/%=<>()\[\]{}^_:;~`'\"°]+", c):
+        return True
+    if not re.search(r"[A-Za-z\u4e00-\u9fff]{2,}", c):
+        return True
+    return False
+
+
+def _classify_paragraph_kind(
+    text: str, is_first_block: bool, in_refs: bool, y: float = 0.5, idx: int = 0
+) -> str:
     t = text.strip()
+    if is_markdown_table(t):
+        return "table"
     if _REF_HEAD_RE.match(t):
         return "heading"
     if in_refs:
@@ -141,6 +207,8 @@ def _classify_paragraph_kind(text: str, is_first_block: bool, in_refs: bool) -> 
         return "caption"
     if _ABSTRACT_RE.match(t) and len(t) < 2500:
         return "abstract"
+    if _looks_like_metadata(t, y, idx):
+        return "metadata"
     if is_first_block and len(t) <= 180 and not t.endswith((".", "。", "!", "?")):
         return "title"
     if len(t) <= 85 and not t.endswith((".", "。", ";", "；")):
@@ -157,27 +225,36 @@ def split_blocks_into_paragraphs(
     """
     Deterministic, column-aware paragraph splitter for non-AI translation engines.
     Uses PyMuPDF layout coordinates already ordered by pdf_extractor.py.
+    Preserves structured Markdown tables and marks journal/author metadata blocks.
     """
     raw_items: List[Dict[str, Any]] = []
     if blocks:
         for b in blocks:
             if not isinstance(b, dict):
                 continue
+            y = float(b.get("y", 0.5))
+            if b.get("kind") == "table":
+                table_text = str(b.get("text") or "").strip()
+                if table_text:
+                    raw_items.append({"col": str(b.get("col", "full")), "text": table_text, "y": y, "kind": "table"})
+                continue
             text = _clean_block_text(str(b.get("text") or ""))
             if not text:
                 continue
-            y = float(b.get("y", 0.5))
             # Filter obvious running headers/footers/page numbers
             if y < 0.06 and len(text) < 70:
                 continue
             if y > 0.94 and (len(text) < 55 or re.fullmatch(r"[\d\s\-–—/]+", text)):
                 continue
-            raw_items.append({"col": str(b.get("col", "full")), "text": text})
+            raw_items.append({"col": str(b.get("col", "full")), "text": text, "y": y, "kind": ""})
     elif (raw_text or "").strip():
         for chunk in re.split(r"\n{2,}", raw_text):
+            if is_markdown_table(chunk.strip()):
+                raw_items.append({"col": "full", "text": chunk.strip(), "y": 0.5, "kind": "table"})
+                continue
             text = _clean_block_text(chunk)
             if text:
-                raw_items.append({"col": "full", "text": text})
+                raw_items.append({"col": "full", "text": text, "y": 0.5, "kind": ""})
 
     if not raw_items:
         return []
@@ -185,7 +262,7 @@ def split_blocks_into_paragraphs(
     # Merge short continuation blocks in the same column when sentence clearly didn't end
     merged: List[Dict[str, Any]] = []
     for item in raw_items:
-        if not merged:
+        if not merged or item.get("kind") == "table" or merged[-1].get("kind") == "table":
             merged.append(item)
             continue
         prev = merged[-1]
@@ -196,9 +273,15 @@ def split_blocks_into_paragraphs(
             _REF_HEAD_RE.match(pt)
             or _CAPTION_RE.match(pt)
             or _NUM_HEAD_RE.match(pt)
+            or _looks_like_metadata(pt, prev.get("y", 0.5), len(merged) - 1)
             or (len(pt) <= 60 and pt.istitle())
         )
-        next_special = _REF_HEAD_RE.match(nt) or _CAPTION_RE.match(nt) or _ABSTRACT_RE.match(nt)
+        next_special = (
+            _REF_HEAD_RE.match(nt)
+            or _CAPTION_RE.match(nt)
+            or _ABSTRACT_RE.match(nt)
+            or _looks_like_metadata(nt, item.get("y", 0.5), len(merged))
+        )
         if (
             same_col
             and not looks_heading
@@ -217,15 +300,21 @@ def split_blocks_into_paragraphs(
         text = item["text"].strip()
         if not text:
             continue
+        if item.get("kind") == "table":
+            result.append({"kind": "table", "source": text})
+            continue
         if _REF_HEAD_RE.match(text):
             result.append({"kind": "heading", "source": text})
             in_refs = True
             continue
-        kind = _classify_paragraph_kind(text, is_first_block=(idx == 0), in_refs=in_refs)
-        if skip_references and kind == "reference":
-            result.append({"kind": "reference", "source": text})
-        else:
-            result.append({"kind": kind, "source": text})
+        kind = _classify_paragraph_kind(
+            text,
+            is_first_block=(idx == 0),
+            in_refs=in_refs,
+            y=float(item.get("y", 0.5)),
+            idx=idx,
+        )
+        result.append({"kind": kind, "source": text})
     return result
 
 
@@ -758,6 +847,66 @@ async def _translate_libre(
     return " ".join(r for r in results if r).strip()
 
 
+async def _translate_single_mt(
+    client: httpx.AsyncClient,
+    provider: Dict[str, Any],
+    text: str,
+    target_lang: str,
+) -> str:
+    proto = (provider.get("protocol") or "").strip()
+    if proto == "google_translate":
+        return await _translate_google(client, provider, text, target_lang)
+    if proto == "bing_translate":
+        return await _translate_bing(client, provider, text, target_lang)
+    if proto == "baidu_translate":
+        return await _translate_baidu(client, provider, text, target_lang)
+    if proto == "youdao_translate":
+        return await _translate_youdao(client, provider, text, target_lang)
+    if proto == "mymemory_translate":
+        return await _translate_mymemory(client, provider, text, target_lang)
+    if proto == "deepl_translate":
+        return await _translate_deepl(client, provider, text, target_lang)
+    if proto == "libre_translate":
+        return await _translate_libre(client, provider, text, target_lang)
+    raise RuntimeError(f"不支持的非 AI 翻译引擎: {proto}")
+
+
+async def translate_markdown_table_with_mt(
+    client: httpx.AsyncClient,
+    provider: Dict[str, Any],
+    md_table: str,
+    target_lang: str = "zh-CN",
+    glossary_items: Optional[List[Dict[str, Any]]] = None,
+) -> str:
+    """Translate text cells in a Markdown pipe table while strictly preserving columns/rows."""
+    lines = [ln.strip() for ln in (md_table or "").splitlines() if ln.strip()]
+    if len(lines) < 2:
+        return md_table
+    out_lines: List[str] = []
+    cache: Dict[str, str] = {}
+    for row_idx, line in enumerate(lines):
+        if row_idx == 1:
+            out_lines.append(line)
+            continue
+        cells = _split_md_row(line)
+        translated_cells: List[str] = []
+        for cell in cells:
+            if _should_skip_table_cell(cell):
+                translated_cells.append(cell)
+                continue
+            if cell in cache:
+                translated_cells.append(cache[cell])
+                continue
+            raw_cell = cell.replace("\\|", "|")
+            tr = (await _translate_single_mt(client, provider, raw_cell, target_lang)).strip()
+            tr = _apply_glossary_hint(tr, glossary_items).replace("|", "\\|").replace("\n", " ")
+            final = tr or cell
+            cache[cell] = final
+            translated_cells.append(final)
+        out_lines.append("| " + " | ".join(translated_cells) + " |")
+    return "\n".join(out_lines)
+
+
 async def translate_with_mt(
     provider: Dict[str, Any],
     text: str,
@@ -768,24 +917,12 @@ async def translate_with_mt(
     clean = (text or "").strip()
     if not clean:
         return ""
-    proto = (provider.get("protocol") or "").strip()
     async with httpx.AsyncClient(timeout=timeout_sec, follow_redirects=True) as client:
-        if proto == "google_translate":
-            out = await _translate_google(client, provider, clean, target_lang)
-        elif proto == "bing_translate":
-            out = await _translate_bing(client, provider, clean, target_lang)
-        elif proto == "baidu_translate":
-            out = await _translate_baidu(client, provider, clean, target_lang)
-        elif proto == "youdao_translate":
-            out = await _translate_youdao(client, provider, clean, target_lang)
-        elif proto == "mymemory_translate":
-            out = await _translate_mymemory(client, provider, clean, target_lang)
-        elif proto == "deepl_translate":
-            out = await _translate_deepl(client, provider, clean, target_lang)
-        elif proto == "libre_translate":
-            out = await _translate_libre(client, provider, clean, target_lang)
-        else:
-            raise RuntimeError(f"不支持的非 AI 翻译引擎: {proto}")
+        if is_markdown_table(clean):
+            return await translate_markdown_table_with_mt(
+                client, provider, clean, target_lang=target_lang, glossary_items=glossary_items
+            )
+        out = await _translate_single_mt(client, provider, clean, target_lang)
     return _apply_glossary_hint(out, glossary_items)
 
 

@@ -15,6 +15,7 @@ import { api, triggerBlobDownload } from '../../api/client';
 import type { Paper } from '../../types';
 import {
   CITATION_STYLES,
+  CITATION_STYLE_GROUPS,
   CITATION_STYLE_STORAGE_KEY,
   buildBibtex,
   buildRis,
@@ -23,6 +24,7 @@ import {
   formatCombinedInText,
   loadSavedCitationStyle,
   parseAuthors,
+  type CitationStyleGroup,
   type CitationStyleId,
 } from '../../utils/citations';
 
@@ -43,6 +45,8 @@ export const CitationModal: React.FC<CitationModalProps> = ({
   onClose,
 }) => {
   const [styleId, setStyleId] = useState<CitationStyleId>(() => loadSavedCitationStyle());
+  const [styleGroup, setStyleGroup] = useState<'all' | CitationStyleGroup>('all');
+  const [styleQuery, setStyleQuery] = useState('');
   const [tab, setTab] = useState<ViewTab>('formatted');
   const [sortMode, setSortMode] = useState<SortMode>('manual');
   const [includeDoi, setIncludeDoi] = useState(true);
@@ -122,6 +126,19 @@ export const CitationModal: React.FC<CitationModalProps> = ({
 
   const bibtexText = useMemo(() => buildBibtex(selectedPapers), [selectedPapers]);
   const risText = useMemo(() => buildRis(selectedPapers), [selectedPapers]);
+
+  const visibleStyles = useMemo(() => {
+    const q = styleQuery.trim().toLowerCase();
+    return CITATION_STYLES.filter((s) => {
+      if (styleGroup !== 'all' && s.group !== styleGroup) return false;
+      if (!q) return true;
+      return (
+        s.label.toLowerCase().includes(q) ||
+        s.shortLabel.toLowerCase().includes(q) ||
+        s.description.toLowerCase().includes(q)
+      );
+    });
+  }, [styleGroup, styleQuery]);
 
   if (!open) return null;
 
@@ -234,13 +251,39 @@ export const CitationModal: React.FC<CitationModalProps> = ({
         </header>
 
         {/* Style Switcher */}
-        <div className="shrink-0 border-b border-slate-200 bg-white px-4 py-2.5 sm:px-5">
-          <div className="flex flex-wrap gap-1.5">
-            {CITATION_STYLES.map((s) => (
+        <div className="shrink-0 space-y-2 border-b border-slate-200 bg-white px-4 py-2.5 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1">
+              {CITATION_STYLE_GROUPS.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => setStyleGroup(g.id)}
+                  className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
+                    styleGroup === g.id
+                      ? 'bg-slate-800 text-white'
+                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+                  }`}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              value={styleQuery}
+              onChange={(e) => setStyleQuery(e.target.value)}
+              placeholder="筛选期刊/格式..."
+              className="w-36 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] outline-none focus:border-teal-500 focus:bg-white"
+            />
+          </div>
+          <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
+            {visibleStyles.map((s) => (
               <button
                 key={s.id}
                 type="button"
                 aria-pressed={styleId === s.id}
+                title={s.label}
                 onClick={() => setStyleId(s.id)}
                 className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                   styleId === s.id

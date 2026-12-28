@@ -144,7 +144,7 @@ async def process_single_page_background(
             if cancel_event.is_set():
                 raise asyncio.CancelledError()
             translated = ""
-            if actual_mode == "split_and_translate" and not (
+            if actual_mode == "split_and_translate" and item["kind"] != "metadata" and not (
                 skip_references and item["kind"] == "reference"
             ):
                 translated = await translate_with_mt(

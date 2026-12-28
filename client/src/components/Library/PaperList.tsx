@@ -31,6 +31,7 @@ interface PaperListProps {
   heading: string;
   activeFolderId: string;
   noPdfCount: number;
+  providerCount?: number;
   batchFetchStatus: { running: boolean; text: string } | null;
   activeJobsByPaper: Record<string, TranslationJob>;
   onSearchChange: (q: string) => void;
@@ -50,6 +51,8 @@ interface PaperListProps {
   onStopBatchFetchPdf: () => void;
   onCancelJob: (paperId: string) => void;
   onOpenCitation: (papers: Paper[]) => void;
+  onOpenSettings?: () => void;
+  onOpenGuide?: () => void;
   onOpenSidebarMobile: () => void;
 }
 
@@ -69,6 +72,7 @@ export const PaperList: React.FC<PaperListProps> = ({
   heading,
   activeFolderId,
   noPdfCount,
+  providerCount = 1,
   batchFetchStatus,
   activeJobsByPaper,
   onSearchChange,
@@ -88,6 +92,8 @@ export const PaperList: React.FC<PaperListProps> = ({
   onStopBatchFetchPdf,
   onCancelJob,
   onOpenCitation,
+  onOpenSettings,
+  onOpenGuide,
   onOpenSidebarMobile,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -110,6 +116,20 @@ export const PaperList: React.FC<PaperListProps> = ({
   const [urlInput, setUrlInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState('');
+  const [guideDismissed, setGuideDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('paperflow_onboarding_dismissed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const showOnboarding = !guideDismissed && (providerCount === 0 || papers.length === 0);
+  const dismissOnboarding = () => {
+    setGuideDismissed(true);
+    try {
+      localStorage.setItem('paperflow_onboarding_dismissed_v1', '1');
+    } catch {}
+  };
 
   const openModal = (kind: 'ris' | 'doi' | 'url') => {
     setTargetFolderId(activeFolderId || '');
@@ -191,14 +211,14 @@ export const PaperList: React.FC<PaperListProps> = ({
 
   return (
     <section
-      className="relative flex h-full min-w-0 flex-1 flex-col bg-white safe-top"
+      className="relative flex h-full min-w-0 flex-1 flex-col bg-slate-50/50 safe-top"
       onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false); }}
       onDrop={handleDrop}
     >
       {/* Top Bar */}
-      <div className="border-b border-slate-200 px-4 py-3 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="border-b border-slate-200/90 bg-white/95 px-4 py-3.5 shadow-2xs backdrop-blur-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
@@ -208,32 +228,32 @@ export const PaperList: React.FC<PaperListProps> = ({
             >
               <Menu className="h-5 w-5" />
             </button>
-            <h1 className="truncate text-base font-semibold text-slate-900">{heading}</h1>
+            <h1 className="truncate text-lg font-bold tracking-tight text-slate-900">{heading}</h1>
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+              {papers.length} 篇
+            </span>
+          </div>
+
+          {/* Prominent Workspace Actions */}
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               aria-label="打开 Copilot"
               aria-pressed={copilotOpen}
               title={copilotOpen ? '收起 Copilot' : '打开 Copilot'}
               onClick={onOpenCopilot}
-              className={`relative inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
+              className={`relative inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                 copilotOpen
-                  ? 'bg-teal-600 text-white shadow-2xs'
-                  : 'text-teal-700 hover:bg-teal-50'
+                  ? 'border-teal-600 bg-teal-600 text-white shadow-xs'
+                  : 'border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100'
               }`}
             >
               <Bot size={15} />
-              <span className="hidden sm:inline">Copilot</span>
+              <span>Copilot</span>
               {copilotStreaming && !copilotOpen && (
                 <span className="h-2 w-2 animate-pulse rounded-full bg-amber-400" title="回复生成中" />
               )}
             </button>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
-              {papers.length}
-            </span>
-          </div>
-
-          {/* Library import & citation buttons */}
-          <div className="flex flex-wrap items-center gap-1.5">
             {papers.length > 0 && (
               <button
                 type="button"
@@ -245,29 +265,83 @@ export const PaperList: React.FC<PaperListProps> = ({
                       : papers;
                   onOpenCitation(chosen);
                 }}
-                className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-100"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:border-teal-300 hover:bg-teal-50/60 hover:text-teal-800"
                 title="按国标/期刊格式生成可粘贴的参考文献表"
               >
-                <BookMarked className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">引用</span>
+                <BookMarked className="h-3.5 w-3.5 text-teal-600" />
+                <span className="hidden sm:inline">生成引用</span>
               </button>
             )}
             {noPdfCount > 0 && !batchFetchStatus?.running && (
               <button
                 type="button"
                 onClick={() => onBatchFetchPdf()}
-                className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100"
-                title="自动从 arXiv / OpenAlex / Unpaywall / Semantic Scholar 查找并下载缺失的开放获取 PDF"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 transition hover:bg-blue-100"
+                title="自动从 Europe PMC / NCBI PMC / OpenAlex / Unpaywall 查找并下载缺失的开放获取 PDF"
               >
                 <CloudDownload className="h-3.5 w-3.5" />
                 <span className="hidden md:inline">补全 OA PDF ({noPdfCount})</span>
-                <span className="md:hidden">补 PDF</span>
+                <span className="md:hidden">补 PDF ({noPdfCount})</span>
               </button>
             )}
+          </div>
+        </div>
+
+        {/* Row 2: Search / Sort / Multi-select + Import Actions */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[180px] flex-1">
+            <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="搜索标题、作者、DOI、期刊、标签或笔记..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-8 text-xs text-slate-800 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/10"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => onSearchChange('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          <select
+            value={sortBy}
+            onChange={(e) => onSortChange(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-blue-500"
+          >
+            <option value="updated">最近更新</option>
+            <option value="opened">最近打开</option>
+            <option value="created">添加时间</option>
+            <option value="year">发表年份</option>
+            <option value="title">标题 A-Z</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => {
+              setBatchMode((v) => !v);
+              setCheckedIds([]);
+            }}
+            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
+              batchMode
+                ? 'border-blue-300 bg-blue-50 text-blue-700'
+                : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+            }`}
+            title="批量多选分类"
+          >
+            <CheckSquare className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">多选</span>
+          </button>
+
+          {/* Grouped Import Controls */}
+          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50/80 p-0.5">
             <button
               type="button"
               onClick={() => openModal('ris')}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 transition hover:bg-white hover:shadow-2xs"
               title="批量导入 RIS 题录文件"
             >
               <FilePlus2 className="h-3.5 w-3.5 text-indigo-500" />
@@ -276,7 +350,7 @@ export const PaperList: React.FC<PaperListProps> = ({
             <button
               type="button"
               onClick={() => openModal('doi')}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 transition hover:bg-white hover:shadow-2xs"
               title="通过 DOI 号导入单篇文献"
             >
               <span className="text-[11px] font-bold text-emerald-600">DOI</span>
@@ -284,7 +358,7 @@ export const PaperList: React.FC<PaperListProps> = ({
             <button
               type="button"
               onClick={() => openModal('url')}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 transition hover:bg-white hover:shadow-2xs"
               title="arXiv / PDF 直链"
             >
               <Link2 className="h-3.5 w-3.5 text-sky-600" />
@@ -294,7 +368,7 @@ export const PaperList: React.FC<PaperListProps> = ({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={uploading}
-              className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+              className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white shadow-2xs transition hover:bg-blue-700 disabled:opacity-60"
             >
               {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
               上传 PDF
@@ -315,55 +389,50 @@ export const PaperList: React.FC<PaperListProps> = ({
           </div>
         </div>
 
-        {/* Search, Sort & Batch toggle */}
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="搜索标题、作者、DOI、期刊、标签或笔记..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-8 text-xs text-slate-800 outline-none transition focus:border-blue-500 focus:bg-white"
-            />
-            {searchQuery && (
+        {/* Dismissible First-Time / No-Provider Onboarding Strip */}
+        {showOnboarding && (
+          <div className="pf-fade-in flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-gradient-to-r from-blue-50/90 via-indigo-50/50 to-teal-50/60 px-3.5 py-2 text-xs xl:flex-nowrap">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-slate-700">
               <button
                 type="button"
-                onClick={() => onSearchChange('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                onClick={() => onOpenSettings?.()}
+                className="inline-flex shrink-0 items-center gap-1.5 font-medium hover:text-blue-700"
+              >
+                <span className="flex h-4.5 w-4.5 items-center justify-center rounded-full bg-blue-600 text-[10px] font-bold text-white">1</span>
+                {providerCount === 0 ? '配置翻译引擎（AI / 免费）' : '翻译引擎已就绪'}
+              </button>
+              <span className="hidden text-slate-300 sm:inline">→</span>
+              <span className="inline-flex shrink-0 items-center gap-1.5">
+                <span className="flex h-4.5 w-4.5 items-center justify-center rounded-full bg-indigo-600 text-[10px] font-bold text-white">2</span>
+                拖入 PDF/RIS 或输入 DOI
+              </span>
+              <span className="hidden text-slate-300 sm:inline">→</span>
+              <span className="inline-flex shrink-0 items-center gap-1.5">
+                <span className="flex h-4.5 w-4.5 items-center justify-center rounded-full bg-teal-600 text-[10px] font-bold text-white">3</span>
+                阅读器手动触发 1:1 翻译
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {onOpenGuide && (
+                <button
+                  type="button"
+                  onClick={onOpenGuide}
+                  className="rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-50"
+                >
+                  查看指南
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={dismissOnboarding}
+                aria-label="收起新手引导"
+                className="rounded-md p-1 text-slate-400 hover:bg-white/80 hover:text-slate-600"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
-            )}
+            </div>
           </div>
-          <select
-            value={sortBy}
-            onChange={(e) => onSortChange(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs text-slate-700 outline-none focus:border-blue-500"
-          >
-            <option value="updated">最近更新</option>
-            <option value="opened">最近打开</option>
-            <option value="created">添加时间</option>
-            <option value="year">发表年份</option>
-            <option value="title">标题 A-Z</option>
-          </select>
-          <button
-            type="button"
-            onClick={() => {
-              setBatchMode((v) => !v);
-              setCheckedIds([]);
-            }}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
-              batchMode
-                ? 'border-blue-300 bg-blue-50 text-blue-700'
-                : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
-            }`}
-            title="批量多选分类"
-          >
-            <CheckSquare className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">多选</span>
-          </button>
-        </div>
+        )}
 
         {/* Live batch OA PDF fetch progress bar */}
         {batchFetchStatus && (
@@ -473,35 +542,79 @@ export const PaperList: React.FC<PaperListProps> = ({
       </div>
 
       {/* Paper List */}
-      <div className="flex-1 overflow-y-auto safe-bottom">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-4 safe-bottom">
         {papers.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center px-6 py-12 text-center">
-            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
-              <FileText className="h-7 w-7" />
+            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-50 text-blue-500 ring-1 ring-blue-100">
+              <FileText className="h-8 w-8" />
             </div>
-            <p className="text-sm font-medium text-slate-700">
-              {searchQuery ? '没有找到匹配的文献' : '文献库还是空的'}
+            <p className="text-base font-semibold text-slate-800">
+              {searchQuery ? '没有找到匹配的文献' : '开始构建你的双语文献库'}
             </p>
-            <p className="mt-1 max-w-sm text-xs text-slate-500">
-              支持拖入 PDF / .ris 文件，或点击右上角导入 RIS 批量题录、DOI 单篇文献、arXiv 链接。导入后不会自动翻译，完全由你按需点击触发。
+            <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500">
+              {searchQuery
+                ? '试试更换关键词、清空筛选条件，或前往其他文件夹查看。'
+                : '可以直接拖入 PDF / .ris 文件到此处，或选择下方任意方式导入。所有翻译均严格由你手动触发，绝不误耗 Token。'}
             </p>
+            {!searchQuery && (
+              <div className="mt-6 grid w-full max-w-lg grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="pf-card-hover flex flex-col items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-3 text-xs font-medium text-blue-800"
+                >
+                  <Upload className="h-5 w-5 text-blue-600" />
+                  上传 PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openModal('ris')}
+                  className="pf-card-hover flex flex-col items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-3 text-xs font-medium text-slate-700"
+                >
+                  <FilePlus2 className="h-5 w-5 text-indigo-500" />
+                  批量 RIS
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openModal('doi')}
+                  className="pf-card-hover flex flex-col items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-3 text-xs font-medium text-slate-700"
+                >
+                  <span className="text-sm font-bold text-emerald-600">DOI</span>
+                  输入 DOI
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openModal('url')}
+                  className="pf-card-hover flex flex-col items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-3 text-xs font-medium text-slate-700"
+                >
+                  <Link2 className="h-5 w-5 text-sky-600" />
+                  arXiv 直链
+                </button>
+              </div>
+            )}
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="space-y-2">
             {papers.map((paper) => {
               const selected = selectedPaperId === paper.id;
               const checked = checkedIds.includes(paper.id);
               const badge = READ_BADGE[paper.read_status] || READ_BADGE.unread;
+              const pct =
+                paper.page_count > 0
+                  ? Math.min(100, Math.round((paper.ai_pages_count / paper.page_count) * 100))
+                  : 0;
               return (
                 <div
                   key={paper.id}
                   onClick={() => (batchMode ? toggleChecked(paper.id) : onSelectPaper(paper))}
                   onDoubleClick={() => { if (!batchMode) onOpenReader(paper); }}
-                  className={`group cursor-pointer px-4 py-3.5 transition ${
-                    selected ? 'bg-blue-50/70' : 'hover:bg-slate-50'
+                  className={`pf-card-hover group cursor-pointer rounded-xl border px-4 py-3.5 ${
+                    selected
+                      ? 'border-blue-300 bg-blue-50/70 ring-1 ring-blue-200/80'
+                      : 'border-slate-200/80 bg-white hover:border-slate-300'
                   }`}
                 >
-                  <div className="flex items-start gap-2.5">
+                  <div className="flex items-start gap-3">
                     {batchMode ? (
                       <button
                         type="button"
@@ -512,7 +625,7 @@ export const PaperList: React.FC<PaperListProps> = ({
                       </button>
                     ) : (
                       <span
-                        className={`mt-2 block h-2 w-2 shrink-0 rounded-full ${badge.cls}`}
+                        className={`mt-2 block h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white ${badge.cls}`}
                         title={badge.label}
                       />
                     )}
@@ -525,7 +638,7 @@ export const PaperList: React.FC<PaperListProps> = ({
                         <button
                           type="button"
                           onClick={(e) => { e.stopPropagation(); onToggleStar(paper); }}
-                          className="shrink-0 rounded p-1 text-slate-300 hover:bg-slate-200/60 hover:text-amber-500"
+                          className="shrink-0 rounded-lg p-1 text-slate-300 transition hover:bg-slate-100 hover:text-amber-500"
                         >
                           <Star className={`h-4 w-4 ${paper.is_starred ? 'fill-amber-400 text-amber-400' : ''}`} />
                         </button>
@@ -534,7 +647,7 @@ export const PaperList: React.FC<PaperListProps> = ({
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
                         {paper.authors && <span className="line-clamp-1 max-w-md">{paper.authors}</span>}
                         {paper.year && (
-                          <span className="rounded bg-slate-100 px-1.5 text-[11px] font-medium text-slate-600">
+                          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
                             {paper.year}
                           </span>
                         )}
@@ -542,35 +655,35 @@ export const PaperList: React.FC<PaperListProps> = ({
                         {paper.doi && <span className="font-mono text-[10px] text-slate-400">DOI: {paper.doi}</span>}
                       </div>
 
-                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {!paper.has_pdf ? (
-                            <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+                            <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">
                               仅题录 · 待传 PDF
                             </span>
                           ) : paper.is_scanned ? (
-                            <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+                            <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">
                               疑似扫描版
                             </span>
                           ) : null}
                           {paper.folders.slice(0, 2).map((f) => (
-                            <span key={f.id} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600">
+                            <span key={f.id} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
                               <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: f.color }} />
                               {f.name}
                             </span>
                           ))}
                           {paper.tags.slice(0, 3).map((tag) => (
-                            <span key={tag} className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] text-blue-700">
+                            <span key={tag} className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-blue-700">
                               #{tag}
                             </span>
                           ))}
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2.5">
                           {activeJobsByPaper[paper.id] ? (
                             <span
                               onClick={(e) => e.stopPropagation()}
-                              className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700"
+                              className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-medium text-indigo-700 ring-1 ring-indigo-200"
                             >
                               <Loader2 className="h-3 w-3 animate-spin" />
                               后台 {activeJobsByPaper[paper.id].completed_pages}/{activeJobsByPaper[paper.id].total_pages} 页
@@ -583,15 +696,23 @@ export const PaperList: React.FC<PaperListProps> = ({
                               </button>
                             </span>
                           ) : paper.has_pdf > 0 ? (
-                            <span className="text-[11px] text-slate-400">
-                              AI 已译 {paper.ai_pages_count}/{paper.page_count} 页
-                            </span>
+                            <div className="flex items-center gap-1.5" title={`翻译进度：${paper.ai_pages_count}/${paper.page_count} 页`}>
+                              <div className="hidden h-1.5 w-14 overflow-hidden rounded-full bg-slate-200 sm:block">
+                                <div
+                                  className={`h-full transition-all ${pct === 100 ? 'bg-emerald-500' : 'bg-blue-500'}`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                              <span className="text-[11px] font-medium text-slate-500">
+                                {paper.ai_pages_count}/{paper.page_count} 页
+                              </span>
+                            </div>
                           ) : null}
                           {paper.has_pdf > 0 && (
                             <button
                               type="button"
                               onClick={(e) => { e.stopPropagation(); onOpenReader(paper); }}
-                              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-blue-600"
+                              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1 text-[11px] font-medium text-white transition hover:bg-blue-600"
                             >
                               <BookOpen className="h-3 w-3" />
                               阅读

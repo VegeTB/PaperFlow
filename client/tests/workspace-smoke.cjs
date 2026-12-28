@@ -237,7 +237,7 @@ async function main() {
           selection.addRange(range);
         });
         if (mobile) await page.getByRole('button', { name: '定位原文' }).click();
-        await page.locator('#pf-pdf-page-1 .bg-cyan-300\\/45').first().waitFor();
+        await page.locator('#pf-pdf-page-1 [data-pdf-source-highlight="1"]').first().waitFor();
         if (mobile) await page.getByRole('button', { name: /本页 1:1 译文/ }).click();
         await page.getByRole('button', { name: '引用译文' }).click();
         const editor = page.getByRole('textbox', { name: '笔记正文' });

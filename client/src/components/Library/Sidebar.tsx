@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import {
+  ArrowUpCircle,
   BookOpen,
   Clock,
+  Compass,
   FileWarning,
   Folder as FolderIcon,
   FolderPlus,
@@ -12,7 +14,6 @@ import {
   Trash2,
   X,
   Circle,
-  ArrowUpCircle,
 } from 'lucide-react';
 import type { Folder, TagCount } from '../../types';
 
@@ -33,6 +34,7 @@ interface SidebarProps {
   onCreateFolder: (name: string, color: string) => Promise<void>;
   onDeleteFolder: (id: string) => Promise<void>;
   onOpenSettings: () => void;
+  onOpenGuide?: () => void;
   onOpenUpdate?: () => void;
   updateBadge?: string;
   onCloseMobile?: () => void;
@@ -56,6 +58,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCreateFolder,
   onDeleteFolder,
   onOpenSettings,
+  onOpenGuide,
   onOpenUpdate,
   updateBadge,
   onCloseMobile,
@@ -74,25 +77,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const navItemClass = (active: boolean) =>
-    `flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium transition ${
+    `relative flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition ${
       active
-        ? 'bg-blue-50 text-blue-700'
-        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+        ? 'bg-blue-50 text-blue-700 shadow-2xs ring-1 ring-blue-100'
+        : 'text-slate-600 hover:bg-white hover:text-slate-900'
     }`;
 
   return (
     <aside
       style={width ? { width: `${width}px` } : undefined}
-      className={`flex h-full ${width ? '' : 'w-60'} shrink-0 flex-col border-r border-slate-200 bg-slate-50/80 safe-top safe-bottom`}
+      className={`flex h-full ${width ? '' : 'w-60'} shrink-0 flex-col border-r border-slate-200/90 bg-slate-50/90 safe-top safe-bottom`}
     >
-      <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5">
+      <div className="flex items-center justify-between border-b border-slate-200/80 bg-white/80 px-4 py-3.5">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
-            <BookOpen className="h-4 w-4" />
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-500/20">
+            <BookOpen className="h-4.5 w-4.5" />
           </div>
           <div>
             <div className="text-sm font-bold tracking-tight text-slate-900">PaperFlow</div>
-            <div className="text-[10px] text-slate-500">1:1 双语学术文献库</div>
+            <div className="text-[10px] font-medium text-slate-500">1:1 双语学术工作台</div>
           </div>
         </div>
         {onCloseMobile && (
@@ -292,7 +295,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      <div className="space-y-1.5 border-t border-slate-200 p-3">
+      <div className="space-y-1.5 border-t border-slate-200/80 bg-white/70 p-3">
         <button
           type="button"
           onClick={() => { onOpenSettings(); onCloseMobile?.(); }}
@@ -300,35 +303,43 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <span className="flex items-center gap-2">
             <Settings className="h-4 w-4 text-slate-500" />
-            AI 与服务器设置
+            AI 与翻译设置
           </span>
           <span
             className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
-              providerCount > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+              providerCount > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
             }`}
           >
-            {providerCount > 0 ? `${providerCount} 模型` : '未配置'}
+            {providerCount > 0 ? `${providerCount} 引擎` : '待配置'}
           </span>
         </button>
-        {onOpenUpdate && (
-          <button
-            type="button"
-            onClick={() => { onOpenUpdate(); onCloseMobile?.(); }}
-            className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-2xs transition hover:border-blue-300 hover:bg-blue-50/40"
-          >
-            <span className="flex items-center gap-2">
-              <ArrowUpCircle className={`h-4 w-4 ${updateBadge ? 'text-blue-600' : 'text-slate-500'}`} />
-              检查更新
-            </span>
-            {updateBadge ? (
-              <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                v{updateBadge}
-              </span>
-            ) : (
-              <span className="text-[10px] text-slate-400">GitHub</span>
-            )}
-          </button>
-        )}
+        <div className="grid grid-cols-2 gap-1.5">
+          {onOpenGuide && (
+            <button
+              type="button"
+              onClick={() => { onOpenGuide(); onCloseMobile?.(); }}
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-medium text-slate-700 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-50/40"
+            >
+              <Compass className="h-3.5 w-3.5 text-indigo-500" />
+              使用指南
+            </button>
+          )}
+          {onOpenUpdate && (
+            <button
+              type="button"
+              aria-label="检查更新"
+              onClick={() => { onOpenUpdate(); onCloseMobile?.(); }}
+              className={`flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-medium shadow-2xs transition ${
+                updateBadge
+                  ? 'border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100'
+                  : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/40'
+              } ${onOpenGuide ? '' : 'col-span-2'}`}
+            >
+              <ArrowUpCircle className={`h-3.5 w-3.5 ${updateBadge ? 'text-blue-600' : 'text-slate-500'}`} />
+              {updateBadge ? `v${updateBadge}` : '检查更新'}
+            </button>
+          )}
+        </div>
       </div>
     </aside>
   );

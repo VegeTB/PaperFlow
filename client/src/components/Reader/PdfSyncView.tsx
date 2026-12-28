@@ -27,7 +27,7 @@ import {
   computeBubbleAnchor,
   getMarkColorMeta,
 } from './PdfAnnotationBubble';
-import { findPdfSource, rangeRects } from './pdfSelection';
+import { findMatchingParagraphId, findPdfSource, rangeRects } from './pdfSelection';
 import type { NoteInsertCommand } from './StudyNoteEditor';
 import {
   findFirstBodyParagraph,
@@ -362,7 +362,9 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
                     </React.Fragment>
                   );
                 })}
-                {overlay(sourceRects, 'bg-cyan-300/45 ring-1 ring-cyan-600/60', 'source')}
+                {overlay(sourceRects, 'bg-sky-300/30 mix-blend-multiply rounded-[2px]', 'source', {
+                  'data-pdf-source-highlight': '1',
+                })}
               </div>
               <div
                 ref={layerRef}
@@ -520,6 +522,8 @@ export const PdfSyncView: React.FC<PdfSyncViewProps> = ({
   const didInitialPdfScrollRef = useRef<string>('');
   const lastJumpNonceRef = useRef<number>(0);
   const insertSeqRef = useRef<number>(0);
+  const highlightStampRef = useRef<number>(0);
+  const [linkedParaId, setLinkedParaId] = useState<string | null>(null);
 
   // Resizable layout state (persisted)
   const [pdfPct2Col, setPdfPct2Col] = useState<number>(() => loadNumber(LS_2COL_KEY, 56, 28, 76));
@@ -696,12 +700,31 @@ export const PdfSyncView: React.FC<PdfSyncViewProps> = ({
       if (layer && containerRef.current?.contains(layer) && end && layer.contains(end)) {
         const rects = rangeRects(range, layer);
         if (rects.length) {
+          const selText = sel.toString().trim().slice(0, 8000);
+          const selPage = Number(layer.dataset.pdfText);
           setActiveMarkId(null);
+          setSelectedSource(undefined);
           setSelection({
-            page: Number(layer.dataset.pdfText),
-            quote: sel.toString().trim().slice(0, 8000),
+            page: selPage,
+            quote: selText,
             rects: rects.slice(0, 160),
           });
+          // Bidirectional sync: PDF selection -> lightweight highlight & scroll paired translation
+          if (selPage === currentPageRef.current && paragraphs.length > 0) {
+            const matchedId = findMatchingParagraphId(paragraphs, selText);
+            if (matchedId) {
+              highlightStampRef.current = Date.now();
+              setLinkedParaId(matchedId);
+              requestAnimationFrame(() => {
+                const targetEl = rightPaneRef.current?.querySelector<HTMLElement>(
+                  `[data-paragraph-id="${matchedId}"]`
+                );
+                if (targetEl) {
+                  targetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+              });
+            }
+          }
         }
         return;
       }
@@ -709,6 +732,8 @@ export const PdfSyncView: React.FC<PdfSyncViewProps> = ({
       if (translated && end && translated.contains(end) && rightPaneRef.current?.contains(translated)) {
         const p = paragraphs.find((item) => item.id === translated.dataset.pdfTranslation);
         if (p && (selectedSource?.page !== p.page || selectedSource.text !== p.source_text)) {
+          highlightStampRef.current = Date.now();
+          setLinkedParaId(null);
           setFoundSource(undefined);
           setSelectedSource({ page: p.page, text: p.source_text });
           setLocateNonce((n) => n + 1);
@@ -722,6 +747,20 @@ export const PdfSyncView: React.FC<PdfSyncViewProps> = ({
       document.removeEventListener('mouseup', check);
     };
   }, [paragraphs, selectedSource, snipMode]);
+
+  // Dismiss lightweight bidirectional highlights after a single click interaction
+  useEffect(() => {
+    if (!selectedSource && !linkedParaId) return;
+    const onClickDismiss = () => {
+      if (Date.now() - highlightStampRef.current < 280) return;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
+      setSelectedSource(undefined);
+      setLinkedParaId(null);
+    };
+    document.addEventListener('click', onClickDismiss);
+    return () => document.removeEventListener('click', onClickDismiss);
+  }, [selectedSource, linkedParaId]);
 
   async function createMarkFromSelection(
     kind: PdfMark['kind'],
@@ -1393,6 +1432,7 @@ export const PdfSyncView: React.FC<PdfSyncViewProps> = ({
                   error={st?.error}
                   searchQuery={searchQuery}
                   highlighted={highlightedParaId === p.id}
+                  softHighlighted={linkedParaId === p.id}
                   onTranslate={onTranslate}
                   onUpdateParagraph={onUpdateParagraph}
                   locateTranslation
@@ -1404,6 +1444,8 @@ export const PdfSyncView: React.FC<PdfSyncViewProps> = ({
                       type="button"
                       className="inline-flex items-center gap-1 hover:underline"
                       onClick={() => {
+                        highlightStampRef.current = Date.now();
+                        setLinkedParaId(null);
                         setFoundSource(undefined);
                         setSelectedSource({ page: p.page, text: p.source_text });
                         setLocateNonce((n) => n + 1);

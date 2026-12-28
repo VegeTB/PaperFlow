@@ -128,39 +128,59 @@
 
 /* Theme tokens for Reader */
 .reader-theme-light {
-  --r-bg: #f8fafc;
+  --r-bg: #f1f5f9;
   --r-paper: #ffffff;
-  --r-text: #1e293b;
+  --r-text: #0f172a;
   --r-muted: #64748b;
   --r-border: #e2e8f0;
   --r-accent: #2563eb;
-  --r-trans-bg: #f1f5ff;
+  --r-trans-bg: #eff6ff;
   --r-trans-text: #1e3a5f;
   --r-highlight: rgba(37, 99, 235, 0.14);
 }
 
 .reader-theme-sepia {
-  --r-bg: #efe9dc;
-  --r-paper: #f7f3e8;
-  --r-text: #352e25;
-  --r-muted: #766a58;
-  --r-border: #dfd6c3;
+  --r-bg: #ebe3d3;
+  --r-paper: #f8f3e8;
+  --r-text: #2f261c;
+  --r-muted: #766651;
+  --r-border: #ddd2bc;
   --r-accent: #9a5b13;
-  --r-trans-bg: #ede5d4;
-  --r-trans-text: #4c3b27;
-  --r-highlight: rgba(154, 91, 19, 0.14);
+  --r-trans-bg: #efe7d5;
+  --r-trans-text: #4a3824;
+  --r-highlight: rgba(154, 91, 19, 0.15);
 }
 
 .reader-theme-dark {
-  --r-bg: #0f172a;
-  --r-paper: #162033;
+  --r-bg: #0b1120;
+  --r-paper: #111c30;
   --r-text: #e2e8f0;
   --r-muted: #94a3b8;
-  --r-border: #26344b;
+  --r-border: #23324a;
   --r-accent: #60a5fa;
-  --r-trans-bg: #1c2b45;
-  --r-trans-text: #bfdbfe;
-  --r-highlight: rgba(96, 165, 250, 0.18);
+  --r-trans-bg: #172742;
+  --r-trans-text: #cfe2ff;
+  --r-highlight: rgba(96, 165, 250, 0.2);
+}
+
+@keyframes pfFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.pf-fade-in {
+  animation: pfFadeIn 0.18s ease-out both;
+}
+
+.pf-surface {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(10px);
+}
+
+.pf-card-hover {
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
+}
+.pf-card-hover:hover {
+  box-shadow: 0 4px 14px -4px rgba(15, 23, 42, 0.08);
 }
 
 /* Safe area padding for iPad / mobile standalone PWA */

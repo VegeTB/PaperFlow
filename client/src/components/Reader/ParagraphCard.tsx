@@ -15,6 +15,7 @@ import {
 import { streamSSE } from '../../api/client';
 import type { Paragraph, Provider, ReaderPreferences } from '../../types';
 import { renderHighlightedText } from './highlightText';
+import { MarkdownTableView, parseMarkdownTable } from './MarkdownTableView';
 
 import type { CopilotQuote } from '../CopilotDialog';
 
@@ -31,6 +32,7 @@ interface ParagraphCardProps {
   error?: string;
   searchQuery?: string;
   highlighted?: boolean;
+  softHighlighted?: boolean;
   onTranslate: (paragraphId: string, providerId?: string) => void;
   onUpdateParagraph: (
     paragraphId: string,
@@ -51,6 +53,7 @@ export const ParagraphCard: React.FC<ParagraphCardProps> = ({
   error,
   searchQuery,
   highlighted,
+  softHighlighted,
   locateTranslation,
   onTranslate,
   onUpdateParagraph,
@@ -70,6 +73,15 @@ export const ParagraphCard: React.FC<ParagraphCardProps> = ({
   const displayTranslation = translating ? streamingText || '' : paragraph.translated_text || '';
   const hasTranslation = Boolean(displayTranslation.trim());
   const isRef = paragraph.kind === 'reference';
+  const isMeta = paragraph.kind === 'metadata';
+  const sourceTable =
+    paragraph.kind === 'table' || (paragraph.source_text || '').includes('|')
+      ? parseMarkdownTable(paragraph.source_text || '')
+      : null;
+  const transTable =
+    hasTranslation && (paragraph.kind === 'table' || displayTranslation.includes('|'))
+      ? parseMarkdownTable(displayTranslation)
+      : null;
 
   const showOriginal = prefs.displayMode !== 'translation' || !hasTranslation;
   const showTrans =
@@ -96,6 +108,7 @@ export const ParagraphCard: React.FC<ParagraphCardProps> = ({
     if (paragraph.kind === 'heading') return 'text-base font-semibold leading-snug';
     if (paragraph.kind === 'caption') return 'text-[0.9em] italic text-[var(--r-muted)]';
     if (paragraph.kind === 'reference') return 'text-[0.84em] text-[var(--r-muted)]';
+    if (paragraph.kind === 'metadata') return 'text-[0.84em] text-[var(--r-muted)]';
     return '';
   };
 
@@ -156,12 +169,15 @@ export const ParagraphCard: React.FC<ParagraphCardProps> = ({
   return (
     <article
       data-paragraph-id={paragraph.id}
+      data-soft-highlight={softHighlighted ? '1' : undefined}
       className={`group relative scroll-mt-24 rounded-xl px-3 py-2.5 transition duration-300 ${
         highlighted
-          ? 'bg-amber-50/60 ring-2 ring-amber-400/80 shadow-sm'
-          : 'hover:bg-black/[0.025]'
+          ? 'bg-amber-50/70 ring-2 ring-amber-400/80 shadow-sm'
+          : softHighlighted
+            ? 'bg-sky-100/55 ring-1 ring-sky-300/70'
+            : 'hover:bg-black/[0.025]'
       } ${
-        paragraph.kind === 'abstract' && !highlighted
+        paragraph.kind === 'abstract' && !highlighted && !softHighlighted
           ? 'rounded-2xl border border-[var(--r-border)] bg-[var(--r-paper)] p-4 shadow-2xs'
           : ''
       }`}
@@ -175,14 +191,23 @@ export const ParagraphCard: React.FC<ParagraphCardProps> = ({
           Abstract · 摘要
         </div>
       )}
-
-      {showOriginal && (
-        <div className={`${fontClass} ${getOriginalTypography()} text-[var(--r-text)] select-text`}>
-          {renderHighlightedText(paragraph.source_text, searchQuery)}
+      {isMeta && (
+        <div className="mb-1 inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+          期刊 / 作者信息 · 原文保留
         </div>
       )}
 
-      {prefs.displayMode === 'click' && !revealed && !translating && (
+      {showOriginal && (
+        <div className={`${fontClass} ${getOriginalTypography()} text-[var(--r-text)] select-text`}>
+          {sourceTable ? (
+            <MarkdownTableView table={sourceTable} searchQuery={searchQuery} />
+          ) : (
+            renderHighlightedText(paragraph.source_text, searchQuery)
+          )}
+        </div>
+      )}
+
+      {prefs.displayMode === 'click' && !revealed && !translating && !isMeta && (
         <button
           type="button"
           onClick={(e) => {
@@ -199,8 +224,12 @@ export const ParagraphCard: React.FC<ParagraphCardProps> = ({
       {showTrans && (hasTranslation || translating || error) && (
         <div className={`mt-2 ${getTransStyleClass()}`}>
           {(displayTranslation || translating) && (
-            <div data-pdf-translation={locateTranslation ? paragraph.id : undefined} className={`${translating ? 'streaming-cursor' : ''} whitespace-pre-wrap select-text text-[0.95em]`}>
-              {renderHighlightedText(displayTranslation, searchQuery)}
+            <div data-pdf-translation={locateTranslation ? paragraph.id : undefined} className={`${translating ? 'streaming-cursor' : ''} select-text text-[0.95em] ${transTable ? '' : 'whitespace-pre-wrap'}`}>
+              {transTable ? (
+                <MarkdownTableView table={transTable} searchQuery={searchQuery} />
+              ) : (
+                renderHighlightedText(displayTranslation, searchQuery)
+              )}
             </div>
           )}
           {error && (

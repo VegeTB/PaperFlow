@@ -15,6 +15,7 @@ import {
 import { streamSSE } from '../../api/client';
 import type { Paragraph, Provider, ReaderPreferences } from '../../types';
 import { renderHighlightedText } from './highlightText';
+import { MarkdownTableView, parseMarkdownTable } from './MarkdownTableView';
 import { SplitHandle } from '../SplitHandle';
 
 import type { CopilotQuote } from '../CopilotDialog';
@@ -66,7 +67,16 @@ const SplitRow: React.FC<SplitRowProps> = ({
 
   const transText = translating ? streamingText || '' : paragraph.translated_text || '';
   const hasTrans = Boolean(transText.trim());
+  const isMeta = paragraph.kind === 'metadata';
   const fontClass = prefs.font === 'serif' ? 'font-reading-serif' : '';
+  const sourceTable =
+    paragraph.kind === 'table' || (paragraph.source_text || '').includes('|')
+      ? parseMarkdownTable(paragraph.source_text || '')
+      : null;
+  const transTable =
+    hasTrans && (paragraph.kind === 'table' || transText.includes('|'))
+      ? parseMarkdownTable(transText)
+      : null;
 
   const kindClass =
     paragraph.kind === 'title'
@@ -75,7 +85,7 @@ const SplitRow: React.FC<SplitRowProps> = ({
         ? 'text-[1.05em] font-semibold leading-snug'
         : paragraph.kind === 'caption'
           ? 'text-[0.88em] italic text-[var(--r-muted)]'
-          : paragraph.kind === 'reference'
+          : paragraph.kind === 'reference' || paragraph.kind === 'metadata'
             ? 'text-[0.82em] text-[var(--r-muted)]'
             : '';
 
@@ -142,9 +152,18 @@ const SplitRow: React.FC<SplitRowProps> = ({
                 Abstract · 摘要
               </div>
             )}
-            <div className="whitespace-pre-wrap">
-              {renderHighlightedText(paragraph.source_text, searchQuery)}
-            </div>
+            {isMeta && (
+              <div className="mb-1 inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                期刊 / 作者信息 · 原文保留
+              </div>
+            )}
+            {sourceTable ? (
+              <MarkdownTableView table={sourceTable} searchQuery={searchQuery} />
+            ) : (
+              <div className="whitespace-pre-wrap">
+                {renderHighlightedText(paragraph.source_text, searchQuery)}
+              </div>
+            )}
           </div>
         )}
 
@@ -161,12 +180,22 @@ const SplitRow: React.FC<SplitRowProps> = ({
                 点击显示译文
               </button>
             ) : hasTrans || translating ? (
-              <div className={`${translating ? 'streaming-cursor' : ''} ${kindClass} whitespace-pre-wrap text-[var(--r-trans-text)]`}>
-                {renderHighlightedText(transText, searchQuery)}
+              <div className={`${translating ? 'streaming-cursor' : ''} ${kindClass} ${transTable ? '' : 'whitespace-pre-wrap'} text-[var(--r-trans-text)]`}>
+                {transTable ? (
+                  <MarkdownTableView table={transTable} searchQuery={searchQuery} />
+                ) : (
+                  renderHighlightedText(transText, searchQuery)
+                )}
               </div>
             ) : (
               <div className="flex items-center gap-2 text-xs text-[var(--r-muted)]">
-                <span>{paragraph.kind === 'reference' ? '参考文献（默认跳过翻译）' : '尚未翻译此段'}</span>
+                <span>
+                  {paragraph.kind === 'reference'
+                    ? '参考文献（默认跳过翻译）'
+                    : isMeta
+                      ? '期刊 / 作者信息（整块保留不翻译）'
+                      : '尚未翻译此段'}
+                </span>
                 <button
                   type="button"
                   onClick={() => onTranslate(paragraph.id)}

@@ -64,14 +64,20 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onSuccess }) => {
   };
 
   return (
-    <div className="flex h-full items-center justify-center bg-slate-50 px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-7 shadow-lg">
+    <div className="flex h-full items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50/45 to-indigo-50/55 px-4">
+      <div className="pf-fade-in w-full max-w-md rounded-3xl border border-slate-200/80 bg-white/95 p-8 shadow-xl backdrop-blur-sm">
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-sm">
-            <BookOpen className="h-6 w-6" />
+          <div className="mb-3.5 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/20">
+            <BookOpen className="h-7 w-7" />
           </div>
-          <h1 className="text-xl font-semibold text-slate-900">PaperFlow</h1>
-          <p className="mt-1 text-xs text-slate-500">云端同步 · 1:1 双语学术阅读器</p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">PaperFlow</h1>
+          <p className="mt-1 text-xs text-slate-500">自托管 AI 学术文献库 &amp; 1:1 双语阅读工作台</p>
+          <div className="mt-3.5 flex flex-wrap justify-center gap-1.5 text-[10px] font-medium text-slate-600">
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5">双栏 1:1 翻译</span>
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5">PDF 气泡批注</span>
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5">Word 笔记导出</span>
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5">多会话 Copilot</span>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">

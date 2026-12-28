@@ -37,7 +37,16 @@ PROMPT_PRESETS: List[Dict[str, str]] = [
 ]
 
 _PRESET_MAP = {p["id"]: p["system"] for p in PROMPT_PRESETS}
-_VALID_KINDS = {"title", "heading", "abstract", "paragraph", "caption", "reference"}
+_VALID_KINDS = {
+    "title",
+    "heading",
+    "abstract",
+    "paragraph",
+    "caption",
+    "reference",
+    "metadata",
+    "table",
+}
 
 
 def _get_style_instruction(prompt_preset: str, custom_prompt: str, target_lang: str) -> str:
@@ -275,10 +284,12 @@ def build_page_split_translate_prompt(
             "请你严格按人类真实阅读顺序将其整理重组为干净的逻辑段落：\n"
             "1. 双栏论文必须先完整读完左栏（left，从上到下），再读右栏（right，从上到下）；跨栏标题/摘要/宽图注（full）按 y 坐标放在正确位置。\n"
             "2. 合并被硬换行打断的同一自然段，修复行尾连字符断词（如 algo-\\nrithm → algorithm）。\n"
-            "3. 去除重复页眉、页脚、页码和无关水印噪音。\n"
-            "4. 保持原文完整，不要改写或翻译，不要漏掉任何正文段落、公式、图表标题或小节标题。\n"
-            "5. 输出格式严格为 **JSON Lines (NDJSON)**：每一行一个合法的紧凑 JSON 对象，禁止使用 Markdown 代码块，禁止输出任何说明文字：\n"
-            '{"kind":"title|heading|abstract|paragraph|caption|reference","source":"整理后的完整英文段落"}\n'
+            "3. 去除重复页眉、页脚、页码和无关水印噪音；**纯图片及图内坐标轴数字/短标签不要提取**（仅保留完整说明性图注 `caption`）。\n"
+            "4. **期刊信息与作者信息（`metadata`）**：期刊名、卷期页码、收稿/录用/发表日期、DOI、版权声明、作者姓名、单位、邮箱、通信作者等整块合并保留。\n"
+            "5. **表格（`table`）**：保留标准 Markdown 表格格式（`| 列1 | 列2 |\\n| --- | --- |\\n| ... |`），勿拆成散句。\n"
+            "6. 保持原文完整，不要改写或翻译，不要漏掉任何正文段落、公式、图表标题或小节标题。\n"
+            "7. 输出格式严格为 **JSON Lines (NDJSON)**：每一行一个合法的紧凑 JSON 对象，禁止使用 Markdown 代码块，禁止输出任何说明文字：\n"
+            '{"kind":"title|heading|abstract|paragraph|caption|reference|metadata|table","source":"整理后的完整英文段落"}\n'
             "务必保证 JSON 字符串内双引号与换行正确转义。"
         )
     else:
@@ -301,11 +312,14 @@ def build_page_split_translate_prompt(
             "1. 正确识别单栏/双栏布局：双栏必须先完整读完左栏（left 从上到下），再读右栏（right 从上到下）；跨栏内容（full）按纵向位置归位。绝对禁止把左右两栏横向拼成一句话！\n"
             "2. 合并被换行切断的同一自然段，修复行尾连字符断词（如 opti-\\nmization → optimization），剔除页眉、页脚、页码噪音。\n"
             "3. 每一个逻辑段落输出一个独立对象，确保 `source`（干净英文原文）与 `translation`（对应中文译文）严格 **1 比 1 一一对应**，不得合并或错位。\n"
-            "4. 输出格式严格为 **JSON Lines (NDJSON)**：每一行一个合法紧凑 JSON 对象，禁止使用 ```json 代码块，禁止输出任何解释、前言或总结：\n"
-            '{"kind":"title|heading|abstract|paragraph|caption|reference","source":"整理后的完整原文","translation":"对应的精准译文"}\n'
-            "5. kind 只能取：title、heading、abstract、paragraph、caption、reference。\n"
+            "4. **期刊与作者信息（`kind=\"metadata\"`）**：期刊名、卷期页码、收稿/录用/发表日期、DOI、版权信息、作者姓名、单位、邮箱、通信作者、基金声明等，**整块合并保留在 `source`，不要翻译，`translation` 留空 `\"\"`**。\n"
+            "5. **表格（`kind=\"table\"`）**：若文本块标有 `| TABLE` 或本身为表格，`source` 保持标准 Markdown 表格格式（`| 列1 | 列2 |\\n| --- | --- |\\n| ... |`），`translation` **必须严格保持相同列数、行数与 Markdown 表格语法**，仅翻译表头与文字单元格，保留数字、单位、指标名与模型缩写。\n"
+            "6. **图片过滤**：纯图片区域及图片内部的坐标轴数字、图例短标**不要提取、不要翻译**；仅保留完整说明性的图注/表题（`kind=\"caption\"`）。\n"
+            "7. 输出格式严格为 **JSON Lines (NDJSON)**：每一行一个合法紧凑 JSON 对象，禁止使用 ```json 代码块，禁止输出任何解释、前言或总结：\n"
+            '{"kind":"title|heading|abstract|paragraph|caption|reference|metadata|table","source":"整理后的完整原文","translation":"对应的精准译文"}\n'
+            "8. kind 只能取：title、heading、abstract、paragraph、caption、reference、metadata、table。\n"
             f"{ref_rule}\n"
-            "7. 务必保证 JSON 字符串内的引号、反斜杠（如 LaTeX 命令 \\alpha 写作 \\\\alpha）正确转义。"
+            "9. 务必保证 JSON 字符串内的引号、反斜杠（如 LaTeX 命令 \\alpha 写作 \\\\alpha）正确转义。"
             f"{cross_page_rule}"
         )
 
@@ -342,8 +356,17 @@ def build_single_paragraph_translate_prompt(
 ) -> Tuple[str, str]:
     style = _get_style_instruction(prompt_preset, custom_prompt, target_lang)
     g_block = _glossary_block(source_text, glossary_items or [])
+    is_table = bool(
+        re.search(r"^\s*\|.+\|\s*\n\s*\|[\s:\-|]+\|\s*$", source_text or "", re.M)
+    )
+    table_rule = (
+        "\n注意：待翻译内容是 Markdown 表格，必须严格保持相同的列数、行数、表头分隔行与竖线 `|` 格式，"
+        "仅翻译表头与文本单元格，保留数字、单位、指标名与缩写。"
+        if is_table
+        else ""
+    )
     system_prompt = (
-        f"{style}{g_block}\n\n"
+        f"{style}{g_block}{table_rule}\n\n"
         "严格仅输出译文正文，不要输出任何前言、解释、标题或引号。"
     )
     ctx = []

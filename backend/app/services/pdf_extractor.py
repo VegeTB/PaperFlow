@@ -32,8 +32,50 @@ def _classify_column(x0: float, x1: float, page_w: float) -> str:
     return "right"
 
 
+def _table_to_markdown(rows: List[List[Any]]) -> str:
+    """Convert extracted table matrix into a clean standard Markdown pipe table."""
+    cleaned: List[List[str]] = []
+    max_cols = 0
+    for row in rows or []:
+        if not isinstance(row, (list, tuple)):
+            continue
+        cells = [
+            re.sub(r"\s+", " ", str(c or "").replace("\u00a0", " ").replace("|", "\\|")).strip()
+            for c in row
+        ]
+        if not any(cells):
+            continue
+        max_cols = max(max_cols, len(cells))
+        cleaned.append(cells)
+    if len(cleaned) < 2 or max_cols < 2:
+        return ""
+    norm_rows = [r + [""] * (max_cols - len(r)) for r in cleaned]
+    # Drop completely empty spacer columns emitted by older PyMuPDF table finders
+    keep_cols = [c for c in range(max_cols) if any(r[c] for r in norm_rows)]
+    if len(keep_cols) < 2:
+        return ""
+    norm_rows = [[r[c] for c in keep_cols] for r in norm_rows]
+    col_cnt = len(keep_cols)
+    header = "| " + " | ".join(norm_rows[0]) + " |"
+    sep = "| " + " | ".join(["---"] * col_cnt) + " |"
+    body = ["| " + " | ".join(r) + " |" for r in norm_rows[1:]]
+    return "\n".join([header, sep, *body])
+
+
+def _bbox_overlaps_ratio(a: tuple, b: tuple) -> float:
+    ax0, ay0, ax1, ay1 = a
+    bx0, by0, bx1, by1 = b
+    ix0, iy0 = max(ax0, bx0), max(ay0, by0)
+    ix1, iy1 = min(ax1, bx1), min(ay1, by1)
+    if ix1 <= ix0 or iy1 <= iy0:
+        return 0.0
+    inter = (ix1 - ix0) * (iy1 - iy0)
+    area_a = max(1e-6, (ax1 - ax0) * (ay1 - ay0))
+    return inter / area_a
+
+
 def format_blocks_for_ai(blocks: List[Dict[str, Any]]) -> str:
-    """Render PyMuPDF blocks with explicit column & vertical hints so AI never scrambles two-column PDFs."""
+    """Render PyMuPDF blocks with explicit column, vertical & table hints so AI preserves layout."""
     lines: List[str] = []
     for i, b in enumerate(blocks, start=1):
         col = b.get("col", "full")
@@ -41,7 +83,10 @@ def format_blocks_for_ai(blocks: List[Dict[str, Any]]) -> str:
         text = (b.get("text") or "").strip()
         if not text:
             continue
-        lines.append(f"[B{i} | {col} | y={ny:.2f}]\n{text}")
+        tag = f"B{i} | {col} | y={ny:.2f}"
+        if b.get("kind") == "table":
+            tag += " | TABLE"
+        lines.append(f"[{tag}]\n{text}")
     return "\n\n".join(lines)
 
 
@@ -112,8 +157,47 @@ def extract_pdf_pages(file_path: Path) -> Dict[str, Any]:
             page_w = float(rect.width or 1.0)
             page_h = float(rect.height or 1.0)
 
-            raw_blocks = page.get_text("blocks", sort=True)
+            page_area = max(1.0, page_w * page_h)
             blocks: List[Dict[str, Any]] = []
+
+            # 1. Detect structured tables first so raw cell fragments aren't split into prose
+            table_bboxes: List[tuple] = []
+            try:
+                finder = page.find_tables()
+                for tbl in getattr(finder, "tables", None) or []:
+                    bbox = tuple(float(v) for v in tbl.bbox)
+                    md = _table_to_markdown(tbl.extract())
+                    if not md:
+                        continue
+                    tx0, ty0, tx1, ty1 = bbox
+                    table_bboxes.append(bbox)
+                    total_chars += len(md.replace(" ", "").replace("\n", "").replace("|", "").replace("-", ""))
+                    blocks.append(
+                        {
+                            "x": round(max(0.0, min(1.0, tx0 / page_w)), 4),
+                            "y": round(max(0.0, min(1.0, ty0 / page_h)), 4),
+                            "w": round(max(0.0, min(1.0, (tx1 - tx0) / page_w)), 4),
+                            "h": round(max(0.0, min(1.0, (ty1 - ty0) / page_h)), 4),
+                            "col": _classify_column(tx0, tx1, page_w),
+                            "kind": "table",
+                            "text": md,
+                        }
+                    )
+            except Exception:
+                table_bboxes = []
+
+            # 2. Collect large raster image regions to skip stray interior tick/label tokens
+            image_bboxes: List[tuple] = []
+            try:
+                for img in page.get_images(full=True) or []:
+                    xref = img[0]
+                    for r in page.get_image_rects(xref) or []:
+                        if (r.width * r.height) / page_area >= 0.02:
+                            image_bboxes.append((float(r.x0), float(r.y0), float(r.x1), float(r.y1)))
+            except Exception:
+                image_bboxes = []
+
+            raw_blocks = page.get_text("blocks", sort=True)
             for rb in raw_blocks:
                 # rb = (x0, y0, x1, y1, text, block_no, block_type)
                 if len(rb) < 7:
@@ -124,6 +208,18 @@ def extract_pdf_pages(file_path: Path) -> Dict[str, Any]:
                 if not text:
                     continue
                 x0, y0, x1, y1 = float(rb[0]), float(rb[1]), float(rb[2]), float(rb[3])
+                bbox = (x0, y0, x1, y1)
+                # Skip raw text blocks already captured inside a detected table
+                if any(_bbox_overlaps_ratio(bbox, tb) >= 0.55 for tb in table_bboxes):
+                    continue
+                # Skip tiny chart/axis labels strictly inside a large image rect (keep captions!)
+                if (
+                    len(text) < 25
+                    and len(text.split()) <= 2
+                    and not re.match(r"^(?:fig(?:ure)?|table|图|表)\s*\.?\s*\d+", text, re.I)
+                    and any(_bbox_overlaps_ratio(bbox, ib) >= 0.85 for ib in image_bboxes)
+                ):
+                    continue
                 col = _classify_column(x0, x1, page_w)
                 total_chars += len(text.replace(" ", "").replace("\n", ""))
                 blocks.append(

@@ -4,6 +4,7 @@ import {
   BookOpen,
   Check,
   CloudDownload,
+  Compass,
   Copy,
   Download,
   Loader2,
@@ -32,6 +33,7 @@ interface PaperInspectorProps {
   onPaperDeleted: (paperId: string) => void;
   onOpenReader: (paper: Paper) => void;
   onOpenSettings: () => void;
+  onOpenGuide?: () => void;
   onStartFullJob: (paper: Paper) => void;
   onCancelJob: (paperId: string) => void;
   onOpenCitation: (papers: Paper[]) => void;
@@ -48,6 +50,7 @@ export const PaperInspector: React.FC<PaperInspectorProps> = ({
   onPaperDeleted,
   onOpenReader,
   onOpenSettings,
+  onOpenGuide,
   onStartFullJob,
   onCancelJob,
   onOpenCitation,
@@ -90,9 +93,54 @@ export const PaperInspector: React.FC<PaperInspectorProps> = ({
     return (
       <aside
         style={width ? { width: `${width}px` } : undefined}
-        className={`hidden h-full ${width ? '' : 'w-80'} shrink-0 flex-col items-center justify-center border-l border-slate-200 bg-slate-50/70 p-6 text-center text-xs text-slate-400 xl:flex`}
+        className={`hidden h-full ${width ? '' : 'w-80'} shrink-0 flex-col justify-between border-l border-slate-200/90 bg-slate-50/70 p-5 xl:flex`}
       >
-        选择一篇文献查看题录、分类与阅读笔记
+        <div className="space-y-5 pt-4">
+          <div className="text-center">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-50 text-blue-600 ring-1 ring-blue-100">
+              <Compass className="h-6 w-6" />
+            </div>
+            <h2 className="text-sm font-bold text-slate-800">开始使用 PaperFlow</h2>
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+              点击左侧文献查看详情、补全 OA PDF 或进入 1:1 双语阅读器
+            </p>
+          </div>
+
+          <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-3.5 text-[11px] text-slate-600 shadow-2xs">
+            <div className="font-semibold text-slate-800">三步高效读论文</div>
+            <div className="flex items-start gap-2">
+              <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-blue-100 text-[10px] font-bold text-blue-700">1</span>
+              <span>配置 AI 接口或免费 <b>Google / Bing</b> 翻译源</span>
+            </div>
+            <div className="flex items-start gap-2">
+              <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[10px] font-bold text-indigo-700">2</span>
+              <span>导入 PDF / RIS / DOI，缺原文可一键 <b>补全 OA PDF</b></span>
+            </div>
+            <div className="flex items-start gap-2">
+              <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-teal-100 text-[10px] font-bold text-teal-700">3</span>
+              <span>双栏精读、气泡批注、Copilot 答疑并导出 <b>Word 笔记</b></span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap justify-center gap-1.5 text-[10px] text-slate-500">
+            <span className="rounded-full bg-white px-2 py-0.5 ring-1 ring-slate-200">双击文献直接阅读</span>
+            <span className="rounded-full bg-white px-2 py-0.5 ring-1 ring-slate-200">拖拽边缘调整栏宽</span>
+            <span className="rounded-full bg-white px-2 py-0.5 ring-1 ring-slate-200">Ctrl+F 全文检索</span>
+            <span className="rounded-full bg-white px-2 py-0.5 ring-1 ring-slate-200">严格手动触发</span>
+          </div>
+
+          {onOpenGuide && (
+            <button
+              type="button"
+              onClick={onOpenGuide}
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 py-2 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100"
+            >
+              <Compass className="h-3.5 w-3.5" />
+              打开完整功能指南
+            </button>
+          )}
+        </div>
+        <p className="text-center text-[10px] text-slate-400">数据保存在你的本机 / 私有服务器</p>
       </aside>
     );
   }
@@ -217,18 +265,31 @@ export const PaperInspector: React.FC<PaperInspectorProps> = ({
       style={width ? { width: `${width}px` } : undefined}
       className={`flex h-full w-full ${width ? '' : 'sm:w-84'} shrink-0 flex-col border-l border-slate-200 bg-slate-50/70 safe-top safe-bottom`}
     >
-      <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3">
-        <span className="text-xs font-semibold text-slate-700">文献详情</span>
+      <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-4 py-3">
+        <span className="text-xs font-bold text-slate-800">文献详情</span>
         <div className="flex items-center gap-1.5">
-          <select
-            value={paper.read_status}
-            onChange={(e) => void handleStatusChange(e.target.value as ReadStatus)}
-            className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 outline-none"
-          >
-            <option value="unread">未读</option>
-            <option value="reading">在读</option>
-            <option value="done">已读</option>
-          </select>
+          <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[10px] font-medium">
+            {(
+              [
+                { id: 'unread', label: '未读', activeCls: 'bg-white text-blue-700 shadow-2xs' },
+                { id: 'reading', label: '在读', activeCls: 'bg-white text-amber-700 shadow-2xs' },
+                { id: 'done', label: '已读', activeCls: 'bg-white text-emerald-700 shadow-2xs' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => void handleStatusChange(opt.id)}
+                className={`rounded-md px-2 py-0.5 transition ${
+                  paper.read_status === opt.id
+                    ? opt.activeCls
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
           {onCloseMobile && (
             <button
               type="button"

@@ -231,3 +231,68 @@ class TestMtTranslators(unittest.TestCase):
                         self.assertEqual(cnt, 1)
                 finally:
                     conn.close()
+
+    def test_metadata_skip_table_preserve_and_pdf_table_extraction(self):
+        from app.services.ai_splitter import _VALID_KINDS, build_page_split_translate_prompt
+        from app.services.pdf_extractor import extract_pdf_pages
+        import pymupdf
+
+        self.assertIn("metadata", _VALID_KINDS)
+        self.assertIn("table", _VALID_KINDS)
+        sys_p, _ = build_page_split_translate_prompt("Paper", 1, "[B1 | full | y=0.10 | TABLE]\n| A | B |\n| --- | --- |\n| 1 | 2 |")
+        self.assertIn('kind="metadata"', sys_p)
+        self.assertIn('kind="table"', sys_p)
+        self.assertIn("不要翻译", sys_p)
+
+        # Metadata detection & table preservation in deterministic MT splitter
+        md_tbl = "| Model | Accuracy |\n| --- | --- |\n| Baseline | 82.4% |\n| Ours | 91.2% |"
+        blocks = [
+            {"x": 0.1, "y": 0.09, "col": "full", "text": "Journal of AI Research, Vol. 12, DOI: 10.1000/xyz, Received: 2026-01-01"},
+            {"x": 0.1, "y": 0.16, "col": "full", "text": "Alice Smith, Bob Lee\nDepartment of Computer Science, Example University, alice@example.edu"},
+            {"x": 0.1, "y": 0.35, "col": "full", "kind": "table", "text": md_tbl},
+            {"x": 0.1, "y": 0.70, "col": "full", "text": "We evaluate our approach across three public benchmarks."},
+        ]
+        items = mt.split_blocks_into_paragraphs(blocks)
+        self.assertEqual([it["kind"] for it in items], ["metadata", "metadata", "table", "paragraph"])
+        self.assertEqual(items[2]["source"], md_tbl)
+
+        # Translate Markdown table with MT while keeping numeric cells & pipe structure intact
+        fake_map = {"Model": "模型", "Accuracy": "准确率", "Baseline": "基线", "Ours": "本文方法"}
+        with patch.object(mt, "_translate_single_mt", new=AsyncMock(side_effect=lambda c, p, t, l: fake_map.get(t, t))):
+            translated_tbl = asyncio.run(
+                mt.translate_with_mt(
+                    {"protocol": "google_translate", "base_url": "", "api_key": "", "model": "google-free"},
+                    md_tbl,
+                    target_lang="zh-CN",
+                )
+            )
+        self.assertEqual(
+            translated_tbl,
+            "| 模型 | 准确率 |\n| --- | --- |\n| 基线 | 82.4% |\n| 本文方法 | 91.2% |",
+        )
+
+        # Synthetic PDF with a real drawn grid table should extract a table block
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf_path = Path(tmp) / "tbl.pdf"
+            with pymupdf.open() as doc:
+                page = doc.new_page(width=500, height=400)
+                # Draw 3x2 table grid
+                xs = [50, 200, 350]
+                ys = [60, 95, 130, 165]
+                for x in xs:
+                    page.draw_line((x, ys[0]), (x, ys[-1]))
+                for y in ys:
+                    page.draw_line((xs[0], y), (xs[-1], y))
+                page.insert_text((65, 82), "Method", fontsize=11)
+                page.insert_text((215, 82), "Score", fontsize=11)
+                page.insert_text((65, 117), "Base", fontsize=11)
+                page.insert_text((215, 117), "80.1", fontsize=11)
+                page.insert_text((65, 152), "Ours", fontsize=11)
+                page.insert_text((215, 152), "92.5", fontsize=11)
+                doc.save(str(pdf_path))
+            extracted = extract_pdf_pages(pdf_path)
+            p_blocks = json.loads(extracted["pages"][0]["blocks_json"])
+            tbl_blocks = [b for b in p_blocks if b.get("kind") == "table"]
+            self.assertEqual(len(tbl_blocks), 1)
+            self.assertIn("| Method | Score |", tbl_blocks[0]["text"])
+            self.assertIn("92.5", tbl_blocks[0]["text"])
