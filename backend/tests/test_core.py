@@ -101,6 +101,15 @@ class TestAiProtocols(unittest.TestCase):
         self.assertEqual(d3, "测试")
         self.assertEqual(extract_non_stream_text("gemini", {"candidates": [{"content": {"parts": [{"text": "OK"}]}}]}), "OK")
 
+    def test_format_request_error_non_empty(self):
+        import httpx
+        from app.services.ai_protocols import format_request_error
+
+        msg = format_request_error(httpx.ConnectError(""))
+        self.assertTrue(msg)
+        self.assertIn("ConnectError", msg)
+        self.assertIn("HTTP_PROXY", msg)
+
 
 class TestIncrementalJsonExtractor(unittest.TestCase):
     def test_streaming_ndjson_and_latex_escapes(self):

@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from ..auth import require_auth
 from ..db import db_tx, get_all_settings, get_connection
-from ..services.ai_protocols import complete_once, stream_completion
+from ..services.ai_protocols import complete_once, format_request_error, stream_completion
 from ..services.ai_splitter import (
     PROMPT_PRESETS,
     IncrementalJsonObjectExtractor,
@@ -330,7 +330,7 @@ async def ai_split_translate_page(
                 }
             )
         except Exception as exc:
-            yield _sse({"type": "error", "error": str(exc)})
+            yield _sse({"type": "error", "error": format_request_error(exc)})
 
     return StreamingResponse(
         event_gen(),
@@ -476,7 +476,7 @@ async def translate_single_paragraph(body: SingleTranslateBody):
                 }
             )
         except Exception as exc:
-            yield _sse({"type": "error", "error": str(exc)})
+            yield _sse({"type": "error", "error": format_request_error(exc)})
 
     return StreamingResponse(
         event_gen(),
@@ -516,7 +516,7 @@ async def explain_paragraph(body: SingleTranslateBody):
                 yield _sse({"type": "delta", "delta": delta})
             yield _sse({"type": "done", "text": full.strip()})
         except Exception as exc:
-            yield _sse({"type": "error", "error": str(exc)})
+            yield _sse({"type": "error", "error": format_request_error(exc)})
 
     return StreamingResponse(
         event_gen(),

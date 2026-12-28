@@ -51,7 +51,7 @@ const SECTIONS = [
     icon: Highlighter,
     color: 'text-amber-600 bg-amber-50 border-amber-200',
     items: [
-      '原版 PDF 零压缩直出与 HiDPI 超采样渲染，支持「1:1 分屏」「沉浸流」「原版 PDF」三种无极滚动模式',
+      '原版 PDF 零压缩直出与 HiDPI 超采样渲染，默认高清原版 PDF 与 1:1 同步译文无极滚动对照',
       '选中文本或直接点击已有批注弹出 5 色气泡工具栏（纯文字底纹荧光笔 / 下划线 / 批注 / 引用 / 问 Copilot）',
       '左侧目录栏统一整合大纲、缩略图与批注索引，配合顶部文内检索直达目标段落',
       '「整理笔记」内置 Tiptap 富文本工作台，支持粘贴/上传图片、PDF 框选截图、插入表格与导出 .docx',

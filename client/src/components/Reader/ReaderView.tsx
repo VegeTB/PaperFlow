@@ -8,11 +8,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Columns2,
   Compass,
   Download,
-  FileCode2,
-  FileText,
   NotebookPen,
   Layers,
   Link2,
@@ -60,7 +57,7 @@ function loadPrefs(): ReaderPreferences {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     if (!raw) return DEFAULT_READER_PREFS;
-    return { ...DEFAULT_READER_PREFS, ...JSON.parse(raw) };
+    return { ...DEFAULT_READER_PREFS, ...JSON.parse(raw), viewMode: 'pdf_sync' };
   } catch {
     return DEFAULT_READER_PREFS;
   }
@@ -975,8 +972,13 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     updatePrefs({ viewMode });
   };
   const toggleNotes = () => {
-    if (notesMode) { switchView(noteReturnView.current); return; }
-    noteReturnView.current = prefs.viewMode;
+    if (notesMode) {
+      if (!canLeaveNote()) return;
+      setNoteDirty(false);
+      setNotesMode(false);
+      return;
+    }
+    noteReturnView.current = 'pdf_sync';
     updatePrefs({ viewMode: 'pdf_sync' });
     setSidebarOpen(false);
     setNotesMode(true);
@@ -1091,49 +1093,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             <Search className="h-4 w-4" />
             <span className="hidden lg:inline">检索</span>
           </button>
-
-          {/* View Mode Switcher */}
-          <div className="flex rounded-lg bg-black/[0.05] p-0.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => switchView('split')}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium ${
-                prefs.viewMode === 'split'
-                  ? 'bg-[var(--r-paper)] text-[var(--r-accent)] shadow-2xs'
-                  : 'text-[var(--r-muted)]'
-              }`}
-              title="1:1 左右分屏对照（无极滚动）"
-            >
-              <Columns2 className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">1:1 分屏</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => switchView('flow')}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium ${
-                prefs.viewMode === 'flow'
-                  ? 'bg-[var(--r-paper)] text-[var(--r-accent)] shadow-2xs'
-                  : 'text-[var(--r-muted)]'
-              }`}
-              title="上下沉浸流（无极滚动）"
-            >
-              <FileText className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">沉浸流</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => switchView('pdf_sync')}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium ${
-                prefs.viewMode === 'pdf_sync'
-                  ? 'bg-[var(--r-paper)] text-[var(--r-accent)] shadow-2xs'
-                  : 'text-[var(--r-muted)]'
-              }`}
-              title="原版高清 PDF + 同步译文"
-            >
-              <FileCode2 className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">原版 PDF</span>
-            </button>
-          </div>
 
           <button
             type="button"

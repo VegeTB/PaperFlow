@@ -387,6 +387,24 @@ def build_chat_protocol_request(
     return url, headers, body
 
 
+def format_request_error(exc: Exception) -> str:
+    """Ensure network/HTTP exceptions always produce a clear, non-empty diagnostic message."""
+    raw = str(exc).strip()
+    if raw:
+        return raw
+    name = type(exc).__name__
+    cause = exc.__cause__ or exc.__context__
+    cause_detail = f"{type(cause).__name__}: {cause}".strip(": ") if cause else ""
+    if isinstance(exc, httpx.ConnectError):
+        extra = f"（{cause_detail}；若服务器访问海外接口受限，请检查 .env 中的 HTTP_PROXY / HTTPS_PROXY）" if cause_detail else "（若服务器访问海外接口受限，请检查 .env 中的 HTTP_PROXY / HTTPS_PROXY）"
+        return f"{name}: 无法连接目标接口{extra}"
+    if isinstance(exc, httpx.TimeoutException):
+        return f"{name}: 请求目标接口超时"
+    if isinstance(exc, httpx.ProxyError):
+        return f"{name}: 代理连接失败{f'（{cause_detail}）' if cause_detail else ''}"
+    return f"{name}{f'（{cause_detail}）' if cause_detail else ''}"
+
+
 async def _stream_request(
     protocol: str,
     url: str,
@@ -397,42 +415,45 @@ async def _stream_request(
     emitted_any = False
     completed_fallback = ""
 
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-        async with client.stream("POST", url, headers=headers, json=body) as resp:
-            if resp.status_code >= 400:
-                err_bytes = await resp.aread()
-                err_text = err_bytes.decode("utf-8", errors="replace").replace("\n", " ").strip()[:500]
-                raise RuntimeError(f"HTTP {resp.status_code}: {err_text}")
+    try:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+            async with client.stream("POST", url, headers=headers, json=body) as resp:
+                if resp.status_code >= 400:
+                    err_bytes = await resp.aread()
+                    err_text = err_bytes.decode("utf-8", errors="replace").replace("\n", " ").strip()[:500]
+                    raise RuntimeError(f"HTTP {resp.status_code}: {err_text}")
 
-            ctype = (resp.headers.get("content-type") or "").lower()
-            if "application/json" in ctype:
-                raw = (await resp.aread()).decode("utf-8", errors="replace")
-                text = extract_non_stream_text(protocol, json.loads(raw))
-                if not text:
-                    raise RuntimeError("接口返回了 JSON，但未能从中提取文本内容")
-                yield text
-                return
+                ctype = (resp.headers.get("content-type") or "").lower()
+                if "application/json" in ctype:
+                    raw = (await resp.aread()).decode("utf-8", errors="replace")
+                    text = extract_non_stream_text(protocol, json.loads(raw))
+                    if not text:
+                        raise RuntimeError("接口返回了 JSON，但未能从中提取文本内容")
+                    yield text
+                    return
 
-            cur_event = ""
-            async for raw_line in resp.aiter_lines():
-                line = raw_line.rstrip("\r")
-                if not line:
-                    cur_event = ""
-                    continue
-                if line.startswith(":"):
-                    continue
-                if line.startswith("event:"):
-                    cur_event = line[6:].strip()
-                    continue
-                if line.startswith("data:"):
-                    delta, fallback, err = extract_delta_from_sse_line(protocol, cur_event, line[5:])
-                    if err:
-                        raise RuntimeError(f"模型接口报错: {err}")
-                    if delta:
-                        emitted_any = True
-                        yield delta
-                    elif fallback:
-                        completed_fallback = fallback
+                cur_event = ""
+                async for raw_line in resp.aiter_lines():
+                    line = raw_line.rstrip("\r")
+                    if not line:
+                        cur_event = ""
+                        continue
+                    if line.startswith(":"):
+                        continue
+                    if line.startswith("event:"):
+                        cur_event = line[6:].strip()
+                        continue
+                    if line.startswith("data:"):
+                        delta, fallback, err = extract_delta_from_sse_line(protocol, cur_event, line[5:])
+                        if err:
+                            raise RuntimeError(f"模型接口报错: {err}")
+                        if delta:
+                            emitted_any = True
+                            yield delta
+                        elif fallback:
+                            completed_fallback = fallback
+    except httpx.HTTPError as exc:
+        raise RuntimeError(format_request_error(exc)) from exc
 
     if not emitted_any and completed_fallback:
         yield completed_fallback
@@ -469,32 +490,35 @@ async def complete_once(
     protocol = provider.get("protocol", "openai_chat")
     url, headers, body = build_protocol_request(provider, system_prompt, user_prompt, stream=False)
     timeout = httpx.Timeout(connect=15.0, read=timeout_sec, write=20.0, pool=10.0)
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-        resp = await client.post(url, headers=headers, json=body)
-        if resp.status_code >= 400:
-            err_text = resp.text.replace("\n", " ").strip()[:500]
-            raise RuntimeError(f"HTTP {resp.status_code}: {err_text}")
-        ctype = (resp.headers.get("content-type") or "").lower()
-        if "text/event-stream" in ctype:
-            chunks = []
-            fb = ""
-            ev = ""
-            for raw_line in resp.text.split("\n"):
-                line = raw_line.rstrip("\r")
-                if not line:
-                    ev = ""
-                    continue
-                if line.startswith("event:"):
-                    ev = line[6:].strip()
-                    continue
-                if line.startswith("data:"):
-                    d, f, _ = extract_delta_from_sse_line(protocol, ev, line[5:])
-                    if d:
-                        chunks.append(d)
-                    elif f:
-                        fb = f
-            return "".join(chunks) or fb
-        return extract_non_stream_text(protocol, resp.json())
+    try:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+            resp = await client.post(url, headers=headers, json=body)
+            if resp.status_code >= 400:
+                err_text = resp.text.replace("\n", " ").strip()[:500]
+                raise RuntimeError(f"HTTP {resp.status_code}: {err_text}")
+            ctype = (resp.headers.get("content-type") or "").lower()
+            if "text/event-stream" in ctype:
+                chunks = []
+                fb = ""
+                ev = ""
+                for raw_line in resp.text.split("\n"):
+                    line = raw_line.rstrip("\r")
+                    if not line:
+                        ev = ""
+                        continue
+                    if line.startswith("event:"):
+                        ev = line[6:].strip()
+                        continue
+                    if line.startswith("data:"):
+                        d, f, _ = extract_delta_from_sse_line(protocol, ev, line[5:])
+                        if d:
+                            chunks.append(d)
+                        elif f:
+                            fb = f
+                return "".join(chunks) or fb
+            return extract_non_stream_text(protocol, resp.json())
+    except httpx.HTTPError as exc:
+        raise RuntimeError(format_request_error(exc)) from exc
 
 
 async def test_provider_connection(provider: Dict[str, Any]) -> Dict[str, Any]:
@@ -515,7 +539,7 @@ async def test_provider_connection(provider: Dict[str, Any]) -> Dict[str, Any]:
         }
     except Exception as exc:
         ms = int((time.monotonic() - start) * 1000)
-        return {"ok": False, "latencyMs": ms, "error": str(exc)}
+        return {"ok": False, "latencyMs": ms, "error": format_request_error(exc)}
 
 
 def mask_api_key(key: str) -> str:

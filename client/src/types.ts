@@ -220,7 +220,7 @@ export const DEFAULT_READER_PREFS: ReaderPreferences = {
   fontSize: 15,
   lineHeight: 1.72,
   skipReferences: true,
-  viewMode: 'split',
+  viewMode: 'pdf_sync',
 };
 
 export interface CopilotRelatedPaper {

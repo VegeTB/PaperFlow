@@ -82,7 +82,7 @@ export const ReaderToolbar: React.FC<ReaderToolbarProps> = ({
       {showStylePanel && (
         <div className="mt-2.5 grid grid-cols-1 gap-3 rounded-xl border border-[var(--r-border)] bg-[var(--r-bg)] p-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <div className="mb-1.5 text-[11px] font-medium text-[var(--r-muted)]">译文样式（沉浸流模式）</div>
+            <div className="mb-1.5 text-[11px] font-medium text-[var(--r-muted)]">译文样式</div>
             <div className="flex flex-wrap gap-1">
               {transStyles.map((st) => (
                 <button
